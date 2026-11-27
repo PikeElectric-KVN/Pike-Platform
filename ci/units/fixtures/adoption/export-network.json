@@ -1,0 +1,238 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {},
+  "variables": {},
+  "resources": [
+    {
+      "type": "Microsoft.Network/networkSecurityGroups",
+      "apiVersion": "2024-05-01",
+      "name": "nsg-demo",
+      "location": "eastus2",
+      "properties": {
+        "securityRules": [
+          {
+            "name": "Deny-Rdp",
+            "properties": {
+              "priority": 100,
+              "direction": "Inbound",
+              "access": "Deny",
+              "protocol": "Tcp",
+              "sourcePortRange": "*",
+              "destinationPortRange": "3389",
+              "sourceAddressPrefix": "*",
+              "destinationAddressPrefix": "*"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.Network/networkSecurityGroups/securityRules",
+      "apiVersion": "2024-05-01",
+      "name": "nsg-demo/Deny-Rdp",
+      "dependsOn": [
+        "[resourceId('Microsoft.Network/networkSecurityGroups', 'nsg-demo')]"
+      ],
+      "properties": {
+        "priority": 100,
+        "direction": "Inbound",
+        "access": "Deny",
+        "protocol": "Tcp",
+        "sourcePortRange": "*",
+        "destinationPortRange": "3389",
+        "sourceAddressPrefix": "*",
+        "destinationAddressPrefix": "*"
+      }
+    },
+    {
+      "type": "Microsoft.Network/virtualNetworks",
+      "apiVersion": "2024-05-01",
+      "name": "vnet-demo",
+      "location": "eastus2",
+      "dependsOn": [
+        "[resourceId('Microsoft.Network/virtualNetworks/subnets', 'vnet-demo', 'snet-a')]"
+      ],
+      "properties": {
+        "addressSpace": {
+          "addressPrefixes": [
+            "10.0.0.0/16"
+          ]
+        },
+        "subnets": [
+          {
+            "name": "snet-a",
+            "properties": {
+              "addressPrefix": "10.0.0.0/24",
+              "networkSecurityGroup": {
+                "id": "[resourceId('Microsoft.Network/networkSecurityGroups', 'nsg-demo')]"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.Network/virtualNetworks/subnets",
+      "apiVersion": "2024-05-01",
+      "name": "vnet-demo/snet-a",
+      "dependsOn": [
+        "[resourceId('Microsoft.Network/virtualNetworks', 'vnet-demo')]",
+        "[resourceId('Microsoft.Network/networkSecurityGroups', 'nsg-demo')]"
+      ],
+      "properties": {
+        "addressPrefix": "10.0.0.0/24",
+        "networkSecurityGroup": {
+          "id": "[resourceId('Microsoft.Network/networkSecurityGroups', 'nsg-demo')]"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Network/virtualNetworks",
+      "apiVersion": "2024-05-01",
+      "name": "vnet-children-only",
+      "location": "eastus2",
+      "properties": {
+        "addressSpace": {
+          "addressPrefixes": [
+            "10.1.0.0/16"
+          ]
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Network/virtualNetworks/subnets",
+      "apiVersion": "2024-05-01",
+      "name": "vnet-children-only/snet-b",
+      "dependsOn": [
+        "[resourceId('Microsoft.Network/virtualNetworks', 'vnet-children-only')]"
+      ],
+      "properties": {
+        "addressPrefix": "10.1.0.0/24"
+      }
+    },
+    {
+      "type": "Microsoft.Network/natGateways",
+      "apiVersion": "2024-05-01",
+      "name": "ngw-demo",
+      "location": "eastus2",
+      "dependsOn": [
+        "[resourceId('Microsoft.Network/publicIPAddresses', 'pip-demo')]"
+      ],
+      "properties": {
+        "publicIpAddresses": [
+          {
+            "id": "[resourceId('Microsoft.Network/publicIPAddresses', 'pip-demo')]"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.Network/publicIPAddresses",
+      "apiVersion": "2024-05-01",
+      "name": "pip-demo",
+      "location": "eastus2",
+      "sku": {
+        "name": "Standard"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Network/natGateways', 'ngw-demo')]"
+      ],
+      "properties": {
+        "publicIPAllocationMethod": "Static",
+        "natGateway": {
+          "id": "[resourceId('Microsoft.Network/natGateways', 'ngw-demo')]"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Network/privateEndpoints",
+      "apiVersion": "2024-05-01",
+      "name": "pe-demo",
+      "location": "eastus2",
+      "properties": {
+        "customNetworkInterfaceName": "pe-demo-nic",
+        "subnet": {
+          "id": "[resourceId('Microsoft.Network/virtualNetworks/subnets', 'vnet-demo', 'snet-a')]"
+        },
+        "privateLinkServiceConnections": [
+          {
+            "id": "[concat(resourceId('Microsoft.Network/privateEndpoints', 'pe-demo'), '/privateLinkServiceConnections/pe-demo')]",
+            "name": "pe-demo",
+            "properties": {
+              "groupIds": [
+                "blob"
+              ],
+              "privateLinkServiceId": "[resourceId('Microsoft.Storage/storageAccounts', 'stdemo')]"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.Network/loadBalancers",
+      "apiVersion": "2024-05-01",
+      "name": "lb-demo",
+      "location": "eastus2",
+      "sku": {
+        "name": "Standard"
+      },
+      "properties": {
+        "frontendIPConfigurations": [
+          {
+            "id": "[concat(resourceId('Microsoft.Network/loadBalancers', 'lb-demo'), '/frontendIPConfigurations/fe')]",
+            "name": "fe",
+            "properties": {
+              "publicIPAddress": {
+                "id": "[resourceId('Microsoft.Network/publicIPAddresses', 'pip-demo')]"
+              }
+            }
+          }
+        ],
+        "probes": [
+          {
+            "id": "[concat(resourceId('Microsoft.Network/loadBalancers', 'lb-demo'), '/probes/hp')]",
+            "name": "hp",
+            "properties": {
+              "protocol": "Tcp",
+              "port": 443
+            }
+          }
+        ],
+        "loadBalancingRules": [
+          {
+            "id": "[concat(resourceId('Microsoft.Network/loadBalancers', 'lb-demo'), '/loadBalancingRules/rule1')]",
+            "name": "rule1",
+            "properties": {
+              "frontendPort": 443,
+              "backendPort": 443,
+              "protocol": "Tcp",
+              "frontendIPConfiguration": {
+                "id": "[concat(resourceId('Microsoft.Network/loadBalancers', 'lb-demo'), '/frontendIPConfigurations/fe')]"
+              },
+              "probe": {
+                "id": "[concat(resourceId('Microsoft.Network/loadBalancers', 'lb-demo'), '/probes/hp')]"
+              }
+            }
+          }
+        ],
+        "backendAddressPools": [
+          {
+            "id": "[concat(resourceId('Microsoft.Network/loadBalancers', 'lb-demo'), '/backendAddressPools/bepool')]",
+            "name": "bepool",
+            "properties": {}
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.Network/loadBalancers/backendAddressPools",
+      "apiVersion": "2024-05-01",
+      "name": "lb-demo/bepool",
+      "dependsOn": [
+        "[resourceId('Microsoft.Network/loadBalancers', 'lb-demo')]"
+      ],
+      "properties": {}
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+# Runtime config for the telemetry canaries in MDM dev
+# (ci/telemetry-canary/README.md), applied by
+# .github/workflows/telemetry-canary.yml through build-deploy's config-file.
+# The connection string and client ID come from the platform bindings
+# (platform-bindings: true), never from here. Shared by all five canaries.
+env:
+  # Read by all three Distros. build-deploy doesn't set it yet (GAPS #199);
+  # this is the value it would set for dev.
+  OTEL_RESOURCE_ATTRIBUTES: deployment.environment=dev

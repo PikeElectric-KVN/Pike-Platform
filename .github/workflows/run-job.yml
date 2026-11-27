@@ -1,0 +1,95 @@
+name: run-job
+
+# ADR-0013 Phase 2: the audited "run job". Starts one execution of a
+# registered Container Apps Job and waits for it, so people re-run jobs
+# without portal or az access. Prior art: pike-master-data's start-job.yml,
+# which signs in as each job's own identity; this signs in as one identity,
+# id-run-job-<band> (modules/run-job-identity), that holds Pike Container
+# Apps Job Starter (D5: start, read, execution history; no listSecrets) on
+# each registered job only, granted by that job's unit.
+#
+#   gh workflow run run-job.yml -R PikeElectric/pike-platform -f job=<job> -f environment=dev
+#
+# What it will start: only a job registered in a unit's jobs.json for that
+# environment (ci/units/run-job.sh --resolve), never an event job. What it
+# sends: nothing. The start has no body, so the execution runs exactly as
+# deployed; the start API's template override (image, command, env) is
+# never used and no input can become one.
+#
+# Audit: the run (who, which job, which execution, the result) is this
+# workflow's run and job summary; the start is in the ARM Activity Log as
+# the run-job identity. The run-job-<band> environment runs from main only
+# and needs a reviewer's approval, so every run is also an approved
+# deployment in GitHub. A concur-* job writes to Concur: get Joel's OK first.
+
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "A registered job's name, e.g. transaction-log-archive (its unit's jobs.json; ADR-0013)."
+        required: true
+        type: string
+      environment:
+        description: "The job's tier."
+        required: true
+        type: choice
+        options: [dev]
+        default: dev
+      wait:
+        description: "Wait for the execution to finish (the run fails if it fails)."
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  id-token: write
+
+# One run per job at a time; a second queues behind the first. Different
+# jobs run side by side.
+concurrency:
+  group: run-job-${{ inputs.environment }}-${{ inputs.job }}
+  cancel-in-progress: false
+
+jobs:
+  run:
+    name: Run ${{ inputs.job }} (${{ inputs.environment }})
+    runs-on: ubuntu-latest
+    # Main only, with a required reviewer; the identity trusts this
+    # environment alone. Prod gets run-job-prod when a prod job is registered.
+    environment: run-job-nonprod
+    # Past the longest registered timeout (concur-reconcile, 3 hours).
+    timeout-minutes: 200
+    steps:
+      - name: From main only
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::run-job runs from main only: the registered jobs are main's."
+          exit 1
+
+      - uses: actions/checkout@v7
+
+      - name: Find the registered job
+        id: job
+        env:
+          JOB: ${{ inputs.job }}
+          TIER: ${{ inputs.environment }}
+        run: bash ci/units/run-job.sh --resolve --job "$JOB" --environment "$TIER" >> "$GITHUB_OUTPUT"
+
+      - name: Azure login (OIDC, the run-job identity)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.RUN_JOB_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ steps.job.outputs.subscription }}
+
+      - name: Start it (no overrides) and wait
+        env:
+          JOB: ${{ inputs.job }}
+          SUB: ${{ steps.job.outputs.subscription }}
+          RG: ${{ steps.job.outputs.resource-group }}
+          WAIT: ${{ inputs.wait }}
+          ACTOR: ${{ github.triggering_actor }}
+        run: |
+          args=(--start --subscription "$SUB" --resource-group "$RG" --job "$JOB" --actor "$ACTOR" --summary "$GITHUB_STEP_SUMMARY")
+          [ "$WAIT" = true ] || args+=(--no-wait)
+          bash ci/units/run-job.sh "${args[@]}"

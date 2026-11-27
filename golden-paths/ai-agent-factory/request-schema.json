@@ -1,0 +1,89 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$comment": "pike-platform :: golden-paths/ai-agent-factory/request-schema.json -- BACKLOG.md E22/E23. Structured requirement-intake format for the AI Development Factory: turns 'what needs building' from prose into something an agent can actually act on. This schema is a documented contract, not a runtime-enforced one -- ai-dev-factory/service/server.py implements the real per-kind field checks in Python (stdlib-only, no jsonschema library), so 'required' below is a guide, not strictly validated as written for every kind (workloadName/environment apply to 'database'; 'newDomainSubscription' requests use domainName/environments instead -- see that sub-object). 'kind: database' is real and fulfilled by implement-request.sh (E7, deterministic replay via Sandcastle). 'kind: new-domain-subscription' is real and fulfilled by ai-dev-factory/orchestrator/develop.mts (real exploration/authorship -- it produces Bicep + a PR, it does not itself deploy anything; a human applies the result separately). 'kind: new-service' fields are specified so the schema doesn't need reshaping once S22.4 (GitHub App registration) unblocks E19, but is refused today rather than guessing at a fulfillment it can't actually do.",
+  "type": "object",
+  "required": ["kind", "workloadName", "environment", "applicationName", "owner", "costCenter"],
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": ["database", "new-service", "new-domain-subscription"],
+      "description": "Which mechanism fulfills this request. 'database' -> implement-request.sh (deterministic). 'new-domain-subscription' -> develop.mts (real exploration/authorship). 'new-service' is accepted by the schema but refused until S22.4 lands -- an honest refusal, not a silent no-op."
+    },
+    "workloadName": {
+      "type": "string",
+      "description": "Short workload identifier, e.g. 'crewboard'. Used in every resource name (docs/naming-and-tagging.md)."
+    },
+    "environment": {
+      "type": "string",
+      "enum": ["dev", "qa", "uat", "stg", "prod"],
+      "description": "Deliberately not validated against subscription placement here -- implement-request.sh hardcodes the target subscription (Field Services - Non-Prod) for the demo, this field only affects naming/tagging."
+    },
+    "applicationName": {
+      "type": "string",
+      "description": "As it appears in the portal catalog -- matches docs/naming-and-tagging.md's Application tag."
+    },
+    "owner": {
+      "type": "string",
+      "description": "Owning team, not an individual -- matches every other golden path's convention."
+    },
+    "costCenter": {
+      "type": "string",
+      "description": "Drives FinOps chargeback -- matches docs/naming-and-tagging.md's CostCenter tag."
+    },
+    "database": {
+      "type": "object",
+      "description": "Required when kind is 'database'. Fields map directly onto golden-paths/database-request/resolve-request.sh's own config.json shape -- this isn't a new intake format for databases, it's the existing one, wrapped.",
+      "required": ["engine", "tier"],
+      "properties": {
+        "engine": {
+          "type": "string",
+          "enum": ["sql-database", "postgresql-flexible-server"],
+          "description": "Must be a key in golden-paths/database-request/catalog.json -- resolve-request.sh refuses anything else, it isn't self-service (see that golden path's own escalation path)."
+        },
+        "tier": {
+          "type": "string",
+          "description": "Must be a tier key under the chosen engine in catalog.json, e.g. 'dev-small'."
+        }
+      }
+    },
+    "newService": {
+      "type": "object",
+      "description": "Reserved for when kind is 'new-service' -- not usable until S22.4 (GitHub App registration) lands. Field names match E19's existing intake shape (golden-paths/new-service/SPEC.md), not invented fresh.",
+      "properties": {
+        "archetype": {
+          "type": "string",
+          "enum": ["api-service", "worker", "static-frontend"]
+        },
+        "needsDatabase": { "type": "boolean" },
+        "needsAppIdentity": { "type": "boolean" }
+      }
+    },
+    "newDomainSubscription": {
+      "type": "object",
+      "description": "Required when kind is 'new-domain-subscription'. A domain-level request (not a single workload) -- workloadName/environment above don't apply to this kind; use domainName/environments instead. Mirrors an existing, real, adopted network pattern (docs/adr/0005-shared-nonprod-vnet-pattern.md, ADR-0001 Rule 3) rather than inventing a new one per request.",
+      "required": ["domainName", "environments"],
+      "properties": {
+        "domainName": {
+          "type": "string",
+          "description": "Short domain identifier (e.g. 'acme-services'), matching ADR-0001's domain-boundary convention -- becomes the naming prefix for every resource this creates."
+        },
+        "environments": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["dev", "qa", "uat"] },
+          "minItems": 1,
+          "description": "Which tiers to build, each as a subnet/Container-Apps-environment within the one shared non-prod VNet (ADR-0005) -- never a separate VNet per tier. 'prod' deliberately excluded here: a real prod band is a separate, later decision, not bundled into an initial domain-onboarding request."
+        },
+        "onPremRequired": {
+          "type": "boolean",
+          "default": false,
+          "description": "Whether this domain needs on-prem connectivity (hub peering + the GatewaySubnet return route, modules/hub-network). Defaults to false -- most new domains have no legacy on-prem system to reach; only set true when there's a real, named on-prem target, matching ADR-0005's own scoping note that this pattern is for domains that actually need that reach."
+        },
+        "referencePattern": {
+          "type": "string",
+          "default": "field-services-nonprod",
+          "description": "Which existing, real domain to mirror the structure of. Defaults to Field Services - Non-Prod (the reference implementation of ADR-0005's pattern) -- the fulfilling agent reads that domain's real, deployed shape as the template, not a written spec alone."
+        }
+      }
+    }
+  }
+}

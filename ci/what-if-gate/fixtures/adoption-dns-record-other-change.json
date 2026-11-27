@@ -1,0 +1,72 @@
+{
+  "_fixture_note": "Synthetic, same schema as adoption-dns-record-ip.json. Postgres-owned A records with a change OTHER than the IP: one also had its TTL changed, one gained a second address. Both must stay adoption-drift even when the owner is verified.",
+  "status": "Succeeded",
+  "error": null,
+  "changes": [
+    {
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dns-privatelink/providers/Microsoft.Network/privateDnsZones/privatelink.postgres.database.azure.com/A/aaaaaaaaaaaa",
+      "changeType": "Modify",
+      "before": {},
+      "after": {},
+      "unsupportedReason": null,
+      "delta": [
+        {
+          "path": "properties.aRecords",
+          "propertyChangeType": "Array",
+          "before": null,
+          "after": null,
+          "children": [
+            {
+              "path": "0",
+              "propertyChangeType": "Modify",
+              "before": null,
+              "after": null,
+              "children": [
+                {
+                  "path": "ipv4Address",
+                  "propertyChangeType": "Modify",
+                  "before": "10.240.56.133",
+                  "after": "10.240.56.132",
+                  "children": null
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "path": "properties.ttl",
+          "propertyChangeType": "Modify",
+          "before": 300,
+          "after": 30,
+          "children": null
+        }
+      ]
+    },
+    {
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dns-privatelink/providers/Microsoft.Network/privateDnsZones/privatelink.postgres.database.azure.com/A/bbbbbbbbbbbb",
+      "changeType": "Modify",
+      "before": {},
+      "after": {},
+      "unsupportedReason": null,
+      "delta": [
+        {
+          "path": "properties.aRecords",
+          "propertyChangeType": "Array",
+          "before": null,
+          "after": null,
+          "children": [
+            {
+              "path": "1",
+              "propertyChangeType": "Delete",
+              "before": {
+                "ipv4Address": "10.240.56.140"
+              },
+              "after": null,
+              "children": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "properties": {
+    "displayName": "Pike: deny public network access on storage and key vault",
+    "description": "Enforces the private-by-default posture in prod that modules/storage-account and modules/key-vault already set — this policy is the backstop for resources created outside those modules, not the primary control.",
+    "policyType": "Custom",
+    "mode": "Indexed",
+    "parameters": {
+      "effect": {
+        "type": "String",
+        "defaultValue": "Deny",
+        "allowedValues": ["Deny", "Audit", "Disabled"]
+      }
+    },
+    "policyRule": {
+      "if": {
+        "anyOf": [
+          {
+            "allOf": [
+              { "field": "type", "equals": "Microsoft.Storage/storageAccounts" },
+              { "field": "Microsoft.Storage/storageAccounts/publicNetworkAccess", "notEquals": "Disabled" },
+              { "field": "tags['Environment']", "equals": "prod" }
+            ]
+          },
+          {
+            "allOf": [
+              { "field": "type", "equals": "Microsoft.KeyVault/vaults" },
+              { "field": "Microsoft.KeyVault/vaults/publicNetworkAccess", "notEquals": "Disabled" },
+              { "field": "tags['Environment']", "equals": "prod" }
+            ]
+          }
+        ]
+      },
+      "then": {
+        "effect": "[parameters('effect')]"
+      }
+    }
+  }
+}

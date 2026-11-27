@@ -1,0 +1,13 @@
+{
+  "_fixture_note": "Shape of the real rg-pike-crew-audit-prod what-if of 2026-11-02: TDE reports its read-only scanState, which a template can't set, so what-if shows it removed. A second database changes TDE state for real, which must still be reported.",
+  "status": "Succeeded",
+  "error": null,
+  "changes": [
+    {"resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-fixture/providers/Microsoft.Sql/servers/sql-fixture/databases/db1/transparentDataEncryption/Current", "changeType": "Modify", "before": {}, "after": {}, "delta": [
+      {"path": "properties.scanState", "propertyChangeType": "Delete", "before": "Complete", "after": null, "children": null}
+    ], "unsupportedReason": null},
+    {"resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-fixture/providers/Microsoft.Sql/servers/sql-fixture/databases/db2/transparentDataEncryption/Current", "changeType": "Modify", "before": {}, "after": {}, "delta": [
+      {"path": "properties.state", "propertyChangeType": "Modify", "before": "Enabled", "after": "Disabled", "children": null}
+    ], "unsupportedReason": null}
+  ]
+}

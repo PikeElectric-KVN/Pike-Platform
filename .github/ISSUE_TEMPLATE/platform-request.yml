@@ -1,0 +1,131 @@
+name: "Platform request: new infrastructure"
+description: >-
+  Request a new piece of infrastructure via the AI Development Factory's
+  structured intake (golden-paths/ai-agent-factory). Only database
+  provisioning is fulfilled today -- see the notice at the top of the form.
+title: "[platform-request] "
+labels:
+  - "platform-request"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## Structured infrastructure request
+
+        This form feeds Pike's AI Development Factory intake agent
+        (`ai-dev-factory/service/server.py`), which parses this issue
+        automatically once it's opened. **Only `database` requests are
+        actually fulfilled today** -- `new-service` and
+        `new-domain-subscription` are real, named kinds in the schema
+        (`golden-paths/ai-agent-factory/request-schema.json`) but aren't
+        selectable here yet, because the agent either refuses them
+        outright (`new-service`, pending `BACKLOG.md` `S22.4`) or they
+        aren't wired into this particular self-service form yet
+        (`new-domain-subscription`). If you need one of those today, see
+        `docs/capability-intake.md` instead of filling this out.
+
+        Do not rename or reword the field labels below -- the intake
+        agent matches on the exact rendered heading text
+        (`_FORM_LABEL_TO_FIELD` in `server.py`), not on field order or
+        `id`.
+
+  - type: dropdown
+    id: kind
+    attributes:
+      label: "Request kind"
+      description: >-
+        Which kind of infrastructure this is. Only "database" is
+        implemented end-to-end today -- other kinds are refused or not
+        yet self-service (see the notice above).
+      options:
+        - database
+      default: 0
+    validations:
+      required: true
+
+  - type: input
+    id: workload_name
+    attributes:
+      label: "Workload name"
+      description: >-
+        Short workload identifier used in every resource name (see
+        docs/naming-and-tagging.md), e.g. "crewboard".
+      placeholder: "crewboard"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: environment
+    attributes:
+      label: "Environment"
+      description: "Which environment this database is for."
+      options:
+        - dev
+        - qa
+        - uat
+        - stg
+        - prod
+    validations:
+      required: true
+
+  - type: input
+    id: application_name
+    attributes:
+      label: "Application name"
+      description: >-
+        As it appears in the portal catalog -- matches
+        docs/naming-and-tagging.md's Application tag.
+      placeholder: "Crewboard Scheduling"
+    validations:
+      required: true
+
+  - type: input
+    id: owner
+    attributes:
+      label: "Owner (team)"
+      description: >-
+        Owning team, not an individual -- matches every other golden
+        path's convention.
+      placeholder: "field-services-platform"
+    validations:
+      required: true
+
+  - type: input
+    id: cost_center
+    attributes:
+      label: "Cost center"
+      description: "Drives FinOps chargeback -- matches the CostCenter tag."
+      placeholder: "CC-1042"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: database_engine
+    attributes:
+      label: "Database engine"
+      description: >-
+        Must be a real key in golden-paths/database-request/catalog.json
+        -- resolve-request.sh refuses anything else.
+      options:
+        - sql-database
+        - postgresql-flexible-server
+    validations:
+      required: true
+
+  - type: dropdown
+    id: database_tier
+    attributes:
+      label: "Database tier"
+      description: >-
+        Must be a real tier key under the engine you chose above, in
+        golden-paths/database-request/catalog.json. Both current engines
+        share the same tier names: "dev-small" (dev/staging only, not
+        for sustained load) and "prod-standard" (the default prod tier).
+        Picking a tier that doesn't actually exist for your chosen engine
+        will be caught and bounced back as needs-info, not silently
+        guessed at.
+      options:
+        - dev-small
+        - prod-standard
+    validations:
+      required: true

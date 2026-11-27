@@ -1,0 +1,13 @@
+{
+  "$schema": "../../../ci/units/unit.schema.json",
+  "location": "eastus",
+  "mode": "adoption",
+  "name": "pike-it-security-prod-subscription",
+  "scope": "subscription",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "d6d77122-e24c-4324-872c-ef9856238764"
+}

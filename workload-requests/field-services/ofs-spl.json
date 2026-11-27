@@ -1,0 +1,54 @@
+{
+  "$schema": "../request.schema.json",
+  "workload": "ofs-spl",
+  "applicationName": "OFS SharePoint Link Sync",
+  "owner": "field-services-team",
+  "costCenter": "CC-FIELDSERVICES",
+  "environments": [
+    "dev",
+    "qa",
+    "uat",
+    "prod"
+  ],
+  "githubRepo": "ofs_workorder_sharepoint_integration",
+  "githubRepoId": "1464388826",
+  "components": [
+    {
+      "name": "ofs-spl",
+      "archetype": "container-apps-job",
+      "alerts": true
+    }
+  ],
+  "secretsOfficers": [
+    {
+      "name": "Azure - Field Services Non-Prod Secrets Officers",
+      "objectId": "7cfa9c32-968e-4d1a-8bbe-c3ff8a4f09ed"
+    }
+  ],
+  "monitoring": {
+    "alertEmails": [
+      "jschrock@pike.com",
+      "SKurva-LTIMindtree@pike.com"
+    ]
+  },
+  "jobs": [
+    {
+      "name": "ofs-spl",
+      "trigger": "manual",
+      "timeoutSeconds": 3600,
+      "environments": {
+        "uat": {
+          "trigger": "schedule",
+          "timeoutSeconds": 840,
+          "cron": "*/15 * * * *",
+          "orchestrator": "airflow",
+          "missedRunAlertHours": 1
+        }
+      }
+    }
+  ],
+  "developers": {
+    "name": "GRP_SEC_Field Services Job Owners",
+    "objectId": "b587f80f-f842-4ab7-b3e9-c3bf992b23e9"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "ofs-avd-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "ofs-avd-prod-rg-ofs-avd-infrastructure-eastus",
+  "resourceGroup": "rg-ofs-avd-infrastructure-eastus",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "e8537a9a-e27d-4822-a7df-25e29b488d04"
+}

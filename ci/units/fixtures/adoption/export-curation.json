@@ -1,0 +1,904 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {},
+  "variables": {},
+  "resources": [
+    {
+      "type": "Microsoft.Storage/storageAccounts",
+      "apiVersion": "2023-05-01",
+      "name": "stdemo",
+      "location": "eastus2",
+      "sku": {
+        "name": "Standard_LRS"
+      },
+      "kind": "StorageV2",
+      "properties": {
+        "minimumTlsVersion": "TLS1_2",
+        "allowBlobPublicAccess": false
+      }
+    },
+    {
+      "type": "Microsoft.KeyVault/vaults",
+      "apiVersion": "2023-07-01",
+      "name": "kv-demo",
+      "location": "eastus2",
+      "properties": {
+        "tenantId": "00000000-0000-0000-0000-000000000000",
+        "sku": {
+          "family": "A",
+          "name": "standard"
+        },
+        "enableRbacAuthorization": true
+      }
+    },
+    {
+      "type": "Microsoft.KeyVault/vaults/secrets",
+      "apiVersion": "2023-07-01",
+      "name": "kv-demo/Db--Password",
+      "location": "eastus2",
+      "dependsOn": [
+        "[resourceId('Microsoft.KeyVault/vaults', 'kv-demo')]"
+      ],
+      "properties": {
+        "attributes": {
+          "enabled": true
+        }
+      }
+    },
+    {
+      "type": "Microsoft.KeyVault/vaults/keys",
+      "apiVersion": "2026-03-01-preview",
+      "name": "kv-demo/SigningKey",
+      "location": "eastus",
+      "properties": {
+        "attributes": {
+          "enabled": true
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.KeyVault/vaults', 'kv-demo')]"
+      ]
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces",
+      "apiVersion": "2023-09-01",
+      "name": "log-demo",
+      "location": "eastus2",
+      "properties": {
+        "sku": {
+          "name": "PerGB2018"
+        },
+        "retentionInDays": 30
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/tables",
+      "apiVersion": "2023-09-01",
+      "name": "log-demo/AzureActivity",
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces', 'log-demo')]"
+      ],
+      "properties": {
+        "retentionInDays": 30
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/tables",
+      "apiVersion": "2023-09-01",
+      "name": "log-demo/AppAudit_CL",
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces', 'log-demo')]"
+      ],
+      "properties": {
+        "retentionInDays": 90
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2020-08-01",
+      "name": "log-demo/LogManagement(log-demo)_General|AlphabeticallySortedComputers",
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces', 'log-demo')]"
+      ],
+      "properties": {
+        "category": "General Exploration",
+        "displayName": "All Computers",
+        "query": "Heartbeat"
+      }
+    },
+    {
+      "type": "Microsoft.DBforPostgreSQL/flexibleServers",
+      "apiVersion": "2024-08-01",
+      "name": "psql-demo",
+      "location": "eastus2",
+      "sku": {
+        "name": "Standard_B1ms",
+        "tier": "Burstable"
+      },
+      "properties": {
+        "version": "16"
+      }
+    },
+    {
+      "type": "Microsoft.DBforPostgreSQL/flexibleServers/configurations",
+      "apiVersion": "2024-08-01",
+      "name": "psql-demo/work_mem",
+      "dependsOn": [
+        "[resourceId('Microsoft.DBforPostgreSQL/flexibleServers', 'psql-demo')]"
+      ],
+      "properties": {
+        "value": "4096",
+        "source": "system-default"
+      }
+    },
+    {
+      "type": "Microsoft.DBforPostgreSQL/flexibleServers/configurations",
+      "apiVersion": "2024-08-01",
+      "name": "psql-demo/azure.extensions",
+      "dependsOn": [
+        "[resourceId('Microsoft.DBforPostgreSQL/flexibleServers', 'psql-demo')]"
+      ],
+      "properties": {
+        "value": "PGCRYPTO",
+        "source": "user-override"
+      }
+    },
+    {
+      "type": "Microsoft.DBforPostgreSQL/flexibleServers/configurations",
+      "apiVersion": "2026-04-01-preview",
+      "name": "psql-demo/server_version",
+      "properties": {
+        "source": "user-override",
+        "value": "16.14"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.DBforPostgreSQL/flexibleServers', 'psql-demo')]"
+      ]
+    },
+    {
+      "type": "Microsoft.DBforPostgreSQL/flexibleServers/backups",
+      "apiVersion": "2024-08-01",
+      "name": "psql-demo/backup_638000000000000000",
+      "dependsOn": [
+        "[resourceId('Microsoft.DBforPostgreSQL/flexibleServers', 'psql-demo')]"
+      ],
+      "properties": {}
+    },
+    {
+      "type": "Microsoft.ContainerRegistry/registries",
+      "apiVersion": "2023-07-01",
+      "name": "crdemo",
+      "location": "eastus2",
+      "sku": {
+        "name": "Standard"
+      },
+      "properties": {
+        "adminUserEnabled": false
+      }
+    },
+    {
+      "type": "Microsoft.ContainerRegistry/registries/scopeMaps",
+      "apiVersion": "2023-07-01",
+      "name": "crdemo/_repositories_pull",
+      "dependsOn": [
+        "[resourceId('Microsoft.ContainerRegistry/registries', 'crdemo')]"
+      ],
+      "properties": {
+        "actions": [
+          "repositories/*/content/read"
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.ContainerRegistry/registries/scopeMaps",
+      "apiVersion": "2023-07-01",
+      "name": "crdemo/ci-push",
+      "dependsOn": [
+        "[resourceId('Microsoft.ContainerRegistry/registries', 'crdemo')]"
+      ],
+      "properties": {
+        "actions": [
+          "repositories/app/content/write"
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.Network/privateDnsZones",
+      "apiVersion": "2020-06-01",
+      "name": "privatelink.demo.net",
+      "location": "global",
+      "properties": {}
+    },
+    {
+      "type": "Microsoft.Network/privateDnsZones/SOA",
+      "apiVersion": "2020-06-01",
+      "name": "privatelink.demo.net/@",
+      "dependsOn": [
+        "[resourceId('Microsoft.Network/privateDnsZones', 'privatelink.demo.net')]"
+      ],
+      "properties": {
+        "ttl": 3600,
+        "soaRecord": {
+          "email": "azureprivatedns-host.microsoft.com",
+          "expireTime": 2419200,
+          "host": "azureprivatedns.net",
+          "minimumTtl": 10,
+          "refreshTime": 3600,
+          "retryTime": 300,
+          "serialNumber": 1
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Web/serverfarms",
+      "apiVersion": "2023-12-01",
+      "name": "plan-demo",
+      "location": "eastus2",
+      "sku": {
+        "name": "Y1"
+      },
+      "properties": {}
+    },
+    {
+      "type": "Microsoft.Web/sites",
+      "apiVersion": "2023-12-01",
+      "name": "func-demo",
+      "location": "eastus2",
+      "kind": "functionapp",
+      "dependsOn": [
+        "[resourceId('Microsoft.Web/serverfarms', 'plan-demo')]"
+      ],
+      "properties": {
+        "serverFarmId": "[resourceId('Microsoft.Web/serverfarms', 'plan-demo')]"
+      }
+    },
+    {
+      "type": "Microsoft.Web/sites/functions",
+      "apiVersion": "2023-12-01",
+      "name": "func-demo/HttpTrigger",
+      "dependsOn": [
+        "[resourceId('Microsoft.Web/sites', 'func-demo')]"
+      ],
+      "properties": {
+        "isDisabled": false
+      }
+    },
+    {
+      "type": "Microsoft.Web/sites/hostNameBindings",
+      "apiVersion": "2023-12-01",
+      "name": "func-demo/func-demo.azurewebsites.net",
+      "location": "eastus2",
+      "dependsOn": [
+        "[resourceId('Microsoft.Web/sites', 'func-demo')]",
+        "[resourceId('Microsoft.Web/sites/functions', 'func-demo', 'HttpTrigger')]"
+      ],
+      "properties": {
+        "siteName": "func-demo",
+        "hostNameType": "Verified"
+      }
+    },
+    {
+      "type": "microsoft.insights/components",
+      "apiVersion": "2020-02-02",
+      "name": "appi-demo",
+      "location": "eastus2",
+      "kind": "web",
+      "properties": {
+        "Application_Type": "web"
+      }
+    },
+    {
+      "type": "Microsoft.AlertsManagement/smartDetectorAlertRules",
+      "apiVersion": "2021-04-01",
+      "name": "pike-custom-anomaly-rule",
+      "location": "global",
+      "properties": {
+        "state": "Enabled"
+      },
+      "dependsOn": []
+    },
+    {
+      "type": "Microsoft.AlertsManagement/smartDetectorAlertRules",
+      "apiVersion": "2021-04-01",
+      "name": "Failure Anomalies - appi-demo",
+      "location": "global",
+      "properties": {
+        "state": "Enabled"
+      },
+      "dependsOn": []
+    },
+    {
+      "type": "microsoft.insights/components/ProactiveDetectionConfigs",
+      "apiVersion": "2018-05-01-preview",
+      "name": "appi-demo/slowpageloadtime",
+      "location": "eastus2",
+      "dependsOn": [
+        "[resourceId('microsoft.insights/components', 'appi-demo')]"
+      ],
+      "properties": {
+        "Enabled": true
+      }
+    },
+    {
+      "type": "Microsoft.Web/sites/deployments",
+      "apiVersion": "2023-12-01",
+      "name": "func-demo/7dd5faee-6bd2-456f-803b-4f32ebc2ac6b",
+      "dependsOn": [
+        "[resourceId('Microsoft.Web/sites', 'func-demo')]"
+      ],
+      "properties": {
+        "status": 4,
+        "author": "N/A",
+        "deployer": "GitHub",
+        "message": "deploy",
+        "active": true
+      }
+    },
+    {
+      "type": "Microsoft.DesktopVirtualization/hostPools",
+      "apiVersion": "2024-04-03",
+      "name": "hp-demo",
+      "location": "eastus2",
+      "properties": {
+        "hostPoolType": "Pooled",
+        "loadBalancerType": "BreadthFirst",
+        "preferredAppGroupType": "Desktop"
+      }
+    },
+    {
+      "type": "Microsoft.DesktopVirtualization/hostpools/sessionhosts",
+      "apiVersion": "2024-04-03",
+      "name": "hp-demo/avd-demo-000",
+      "dependsOn": [
+        "[resourceId('Microsoft.DesktopVirtualization/hostPools', 'hp-demo')]"
+      ],
+      "properties": {
+        "allowNewSession": true,
+        "assignedUser": "user@pike.com"
+      }
+    },
+    {
+      "type": "Microsoft.StorageSync/storageSyncServices/registeredServers",
+      "apiVersion": "2022-06-01",
+      "name": "afs-demo/11111111-2222-3333-4444-555555555555",
+      "properties": {
+        "friendlyName": "DEMO-FILE01.pike.com",
+        "lastHeartBeat": "2026-09-29T20:35:54Z",
+        "agentVersion": "22.4.0.0"
+      },
+      "dependsOn": []
+    },
+    {
+      "type": "Microsoft.App/containerApps",
+      "apiVersion": "2024-10-02-preview",
+      "name": "ca-demo",
+      "location": "eastus2",
+      "properties": {
+        "template": {
+          "containers": [
+            {
+              "name": "c",
+              "env": [
+                {
+                  "name": "EMPTY_ONE"
+                },
+                {
+                  "name": "HAS_VALUE",
+                  "value": "x"
+                },
+                {
+                  "name": "BY_REF",
+                  "secretRef": "s"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "dependsOn": []
+    },
+    {
+      "type": "Microsoft.App/containerApps",
+      "apiVersion": "2024-10-02-preview",
+      "name": "ca-demo-secrets",
+      "location": "eastus2",
+      "properties": {
+        "configuration": {
+          "secrets": [
+            {
+              "name": "no-value-secret"
+            },
+            {
+              "name": "has-value-secret",
+              "value": "kept"
+            }
+          ]
+        },
+        "template": {
+          "containers": [
+            {
+              "name": "c",
+              "env": [
+                {
+                  "name": "DB_PASSWORD",
+                  "secretRef": "no-value-secret"
+                },
+                {
+                  "name": "API_KEY",
+                  "secretRef": "has-value-secret"
+                },
+                {
+                  "name": "PLAIN",
+                  "value": "x"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "dependsOn": []
+    },
+    {
+      "type": "Microsoft.Network/loadBalancers",
+      "apiVersion": "2024-05-01",
+      "name": "aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb-azurebatch-cloudserviceloadbalancer",
+      "location": "eastus2",
+      "properties": {},
+      "dependsOn": []
+    },
+    {
+      "type": "Microsoft.MachineLearningServices/workspaces/connections/raiPolicies",
+      "apiVersion": "2024-10-01",
+      "name": "ml-demo/conn-demo/Microsoft.DefaultV2",
+      "properties": {},
+      "dependsOn": []
+    },
+    {
+      "type": "Microsoft.CognitiveServices/accounts/raiPolicies",
+      "apiVersion": "2024-10-01",
+      "name": "oai-demo/pike-custom-policy",
+      "properties": {
+        "mode": "Blocking"
+      },
+      "dependsOn": []
+    },
+    {
+      "type": "Microsoft.CognitiveServices/accounts/raiPolicies",
+      "apiVersion": "2024-10-01",
+      "name": "oai-demo/Microsoft.Default",
+      "properties": {
+        "mode": "Blocking"
+      },
+      "dependsOn": []
+    },
+    {
+      "type": "Microsoft.HybridCompute/machines",
+      "apiVersion": "2024-07-10",
+      "name": "srv-onprem-01",
+      "location": "eastus2",
+      "properties": {
+        "osInstallDate": "2023-04-01T00:00:00Z",
+        "agentVersion": "1.40",
+        "status": "Connected"
+      }
+    },
+    {
+      "type": "Microsoft.HybridCompute/machines/extensions",
+      "apiVersion": "2024-07-10",
+      "name": "srv-onprem-01/AzureMonitorAgent",
+      "dependsOn": [
+        "[resourceId('Microsoft.HybridCompute/machines', 'srv-onprem-01')]"
+      ],
+      "properties": {
+        "publisher": "Microsoft.Azure.Monitor"
+      }
+    },
+    {
+      "type": "Microsoft.Storage/storageAccounts/queueServices",
+      "apiVersion": "2023-05-01",
+      "name": "stdemo/default",
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts', 'stdemo')]"
+      ],
+      "properties": {
+        "cors": {
+          "corsRules": []
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Storage/storageAccounts/blobServices",
+      "apiVersion": "2023-05-01",
+      "name": "stdemo/default",
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts', 'stdemo')]"
+      ],
+      "properties": {
+        "cors": {
+          "corsRules": []
+        },
+        "deleteRetentionPolicy": {
+          "enabled": true,
+          "days": 7
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Storage/storageAccounts/tableServices/tables",
+      "apiVersion": "2023-05-01",
+      "name": "stdemo/default/AzureFunctionsDiagnosticEvents202606",
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts/tableServices', 'stdemo', 'default')]",
+        "[resourceId('Microsoft.Storage/storageAccounts', 'stdemo')]"
+      ],
+      "properties": {}
+    },
+    {
+      "type": "Microsoft.Storage/storageAccounts/tableServices/tables",
+      "apiVersion": "2023-05-01",
+      "name": "stdemo/default/WADMetricsPT1HP10DV2S20260821",
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts/tableServices', 'stdemo', 'default')]",
+        "[resourceId('Microsoft.Storage/storageAccounts', 'stdemo')]"
+      ],
+      "properties": {}
+    },
+    {
+      "type": "Microsoft.AzureArcData/SqlServerInstances",
+      "apiVersion": "2023-01-15-preview",
+      "name": "DCV-DMZMYSQL_MSSQLSERVER",
+      "location": "eastus",
+      "properties": {
+        "version": "SQL Server 2019",
+        "edition": "Standard",
+        "containerResourceId": "/subscriptions/x/resourceGroups/rg/providers/Microsoft.HybridCompute/machines/DCV-DMZMYSQL",
+        "status": "Connected"
+      }
+    },
+    {
+      "type": "Microsoft.AzureArcData/SqlServerInstances/Databases",
+      "apiVersion": "2023-01-15-preview",
+      "name": "DCV-DMZMYSQL_MSSQLSERVER/AppDb",
+      "location": "eastus",
+      "properties": {
+        "databaseState": "Online",
+        "recoveryMode": "Full"
+      }
+    },
+    {
+      "type": "Microsoft.ConnectedVMwarevSphere/VCenters/InventoryItems",
+      "apiVersion": "2023-12-01",
+      "name": "vcenter-prod/vm-4821",
+      "properties": {
+        "inventoryType": "VirtualMachine",
+        "moName": "PIKE-APP-01"
+      }
+    },
+    {
+      "type": "Microsoft.ConnectedVMwarevSphere/vcenters",
+      "apiVersion": "2023-12-01",
+      "name": "vcenter-prod",
+      "location": "eastus",
+      "extendedLocation": {
+        "type": "CustomLocation",
+        "name": "/subscriptions/x/resourceGroups/rg/providers/Microsoft.ExtendedLocation/customLocations/cl-prod"
+      },
+      "properties": {
+        "fqdn": "vcenter.pike.local",
+        "port": 443
+      }
+    },
+    {
+      "type": "Microsoft.Compute/virtualMachineScaleSets/virtualMachines",
+      "apiVersion": "2023-09-01",
+      "name": "vmss-demo/0",
+      "location": "eastus",
+      "properties": {
+        "latestModelApplied": true,
+        "provisioningState": "Succeeded"
+      }
+    },
+    {
+      "type": "Microsoft.Compute/virtualMachineScaleSets/virtualMachines/extensions",
+      "apiVersion": "2023-09-01",
+      "name": "vmss-demo/0/AzureMonitorWindowsAgent",
+      "location": "eastus",
+      "properties": {
+        "publisher": "Microsoft.Azure.Monitor"
+      }
+    },
+    {
+      "type": "Microsoft.Compute/virtualMachineScaleSets",
+      "apiVersion": "2023-09-01",
+      "name": "vmss-demo",
+      "location": "eastus",
+      "sku": {
+        "name": "Standard_D2s_v3",
+        "capacity": 2
+      },
+      "properties": {
+        "overprovision": false,
+        "upgradePolicy": {
+          "mode": "Manual"
+        },
+        "virtualMachineProfile": {
+          "extensionProfile": {
+            "extensions": [
+              {
+                "name": "healthRepairExtension",
+                "properties": {
+                  "publisher": "Microsoft.ManagedServices",
+                  "settings": {
+                    "port": "443",
+                    "protocol": "https",
+                    "requestPath": "/"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Automation/automationAccounts/runtimeEnvironments/packages",
+      "apiVersion": "2024-10-23",
+      "name": "aa-demo/PowerShell-5.1/Azure.Storage",
+      "location": "eastus",
+      "properties": {
+        "contentLink": {}
+      }
+    },
+    {
+      "type": "Microsoft.Automation/automationAccounts/runtimeEnvironments/packages",
+      "apiVersion": "2024-10-23",
+      "name": "aa-demo/PowerShell-5.1/PikeCustomModule",
+      "location": "eastus",
+      "properties": {
+        "contentLink": {
+          "uri": "https://pike.blob.core.windows.net/modules/PikeCustomModule.zip",
+          "version": "1.4.0"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Compute/virtualMachineScaleSets/extensions",
+      "apiVersion": "2023-09-01",
+      "name": "vmss-demo/healthRepairExtension",
+      "properties": {
+        "publisher": "Microsoft.ManagedServices",
+        "settings": {
+          "port": "443",
+          "protocol": "https",
+          "requestPath": "/"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Network/expressRouteCircuits",
+      "apiVersion": "2024-05-01",
+      "name": "er-demo",
+      "location": "eastus",
+      "sku": {
+        "name": "Standard_MeteredData",
+        "tier": "Standard",
+        "family": "MeteredData"
+      },
+      "properties": {
+        "allowClassicOperations": false,
+        "authorizations": [
+          {
+            "name": "auth-demo",
+            "properties": {
+              "authorizationUseStatus": "Available"
+            }
+          }
+        ],
+        "peerings": [
+          {
+            "name": "AzurePrivatePeering",
+            "properties": {
+              "peeringType": "AzurePrivatePeering",
+              "vlanId": 100
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.Network/expressRouteCircuits/authorizations",
+      "apiVersion": "2024-05-01",
+      "name": "er-demo/auth-demo",
+      "properties": {
+        "authorizationUseStatus": "Available"
+      }
+    },
+    {
+      "type": "Microsoft.Network/expressRouteCircuits/peerings",
+      "apiVersion": "2024-05-01",
+      "name": "er-demo/AzurePrivatePeering",
+      "properties": {
+        "peeringType": "AzurePrivatePeering",
+        "vlanId": 100
+      }
+    },
+    {
+      "type": "Microsoft.Network/natGateways",
+      "apiVersion": "2024-05-01",
+      "name": "ngw-demo",
+      "location": "eastus",
+      "properties": {
+        "idleTimeoutInMinutes": 4,
+        "publicIpPrefixes": [
+          {
+            "id": "/subscriptions/x/resourceGroups/rg/providers/Microsoft.Network/publicIPPrefixes/pip-prefix-demo"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.Network/publicIPPrefixes",
+      "apiVersion": "2024-05-01",
+      "name": "pip-prefix-demo",
+      "location": "eastus",
+      "properties": {
+        "prefixLength": 30,
+        "publicIPAddressVersion": "IPv4",
+        "natGateway": {
+          "id": "/subscriptions/x/resourceGroups/rg/providers/Microsoft.Network/natGateways/ngw-demo"
+        }
+      }
+    },
+    {
+      "type": "microsoft.insights/actionGroups",
+      "apiVersion": "2024-10-01-preview",
+      "name": "ag-demo",
+      "location": "Global",
+      "properties": {
+        "groupShortName": "agdemo",
+        "enabled": true,
+        "emailReceivers": [
+          {
+            "name": "oncall",
+            "emailAddress": "oncall@example.test",
+            "useCommonAlertSchema": true
+          }
+        ],
+        "webhookReceivers": [
+          {
+            "name": "flow",
+            "serviceUri": "https://example.test/paths/invoke?api-version=1&sig=FAKEFIXTURESIGNATURE",
+            "useCommonAlertSchema": true
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces",
+      "apiVersion": "2025-07-01",
+      "name": "law-cycle-demo",
+      "location": "eastus",
+      "dependsOn": [
+        "[resourceId('Microsoft.Insights/dataCollectionRules', 'DefaultWorkSpaceRule-cycle-demo')]"
+      ],
+      "properties": {
+        "defaultDataCollectionRuleResourceId": "[resourceId('Microsoft.Insights/dataCollectionRules', 'DefaultWorkSpaceRule-cycle-demo')]",
+        "sku": {
+          "name": "PerGB2018"
+        },
+        "retentionInDays": 30
+      }
+    },
+    {
+      "type": "Microsoft.Insights/dataCollectionRules",
+      "apiVersion": "2024-03-11",
+      "name": "DefaultWorkSpaceRule-cycle-demo",
+      "location": "eastus",
+      "kind": "WorkspaceTransforms",
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces', 'law-cycle-demo')]"
+      ],
+      "properties": {
+        "dataFlows": [
+          {
+            "streams": [
+              "Microsoft-Table-AADNonInteractiveUserSignInLogs"
+            ],
+            "destinations": [
+              "cycle-demo-dest"
+            ],
+            "transformKql": "source\n| project-away ConditionalAccessPolicies\n"
+          }
+        ],
+        "dataSources": {},
+        "destinations": {
+          "logAnalytics": [
+            {
+              "name": "cycle-demo-dest",
+              "workspaceResourceId": "[resourceId('Microsoft.OperationalInsights/workspaces', 'law-cycle-demo')]"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Automation/automationAccounts",
+      "apiVersion": "2024-10-23",
+      "name": "aa-demo",
+      "location": "eastus",
+      "properties": {
+        "sku": {
+          "name": "Basic"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Automation/automationAccounts/jobs",
+      "apiVersion": "2024-10-23",
+      "name": "aa-demo/11111111-1111-1111-1111-111111111111",
+      "dependsOn": [
+        "[resourceId('Microsoft.Automation/automationAccounts', 'aa-demo')]"
+      ],
+      "properties": {
+        "runOn": "",
+        "runbook": {
+          "name": "demo-runbook"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Storage/storageAccounts/tableServices/tables",
+      "apiVersion": "2023-01-01",
+      "name": "stdiag/default/WADDiagnosticInfrastructureLogsTable",
+      "properties": {}
+    },
+    {
+      "type": "Microsoft.Storage/storageAccounts/tableServices/tables",
+      "apiVersion": "2023-01-01",
+      "name": "stdiag/default/WADMetricsPT1HP10DV2S20180922",
+      "properties": {}
+    },
+    {
+      "type": "Microsoft.Storage/storageAccounts/tableServices/tables",
+      "apiVersion": "2023-01-01",
+      "name": "stdiag/default/CustomAppTable",
+      "properties": {}
+    },
+    {
+      "type": "Microsoft.Compute/availabilitySets",
+      "apiVersion": "2024-07-01",
+      "name": "av-demo",
+      "location": "eastus",
+      "dependsOn": [
+        "[resourceId('Microsoft.Compute/virtualMachines', 'vm-demo-01')]"
+      ],
+      "properties": {
+        "platformFaultDomainCount": 2,
+        "platformUpdateDomainCount": 5,
+        "virtualMachines": [
+          {
+            "id": "[resourceId('Microsoft.Compute/virtualMachines', 'vm-demo-01')]"
+          }
+        ]
+      },
+      "sku": {
+        "name": "Aligned"
+      }
+    },
+    {
+      "type": "Microsoft.Compute/virtualMachines",
+      "apiVersion": "2024-07-01",
+      "name": "vm-demo-01",
+      "location": "eastus",
+      "properties": {
+        "availabilitySet": {
+          "id": "[resourceId('Microsoft.Compute/availabilitySets', 'av-demo')]"
+        },
+        "hardwareProfile": {
+          "vmSize": "Standard_D2s_v3"
+        }
+      }
+    }
+  ]
+}

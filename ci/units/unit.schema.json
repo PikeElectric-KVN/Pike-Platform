@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/PikeElectric/pike-platform/ci/units/unit.schema.json",
+  "title": "Pike deployment unit (ADR-0007)",
+  "description": "One folder = one unit = one deployment at one scope = one Deployment Stack. validate-units.sh enforces the required/enum/type/pattern/additionalProperties keywords below directly from this file, plus the cross-unit rules this schema can't express (unique names, scope-specific IDs, one unit per RG, dependsOn exists and is acyclic, main.bicepparam present and `using` resolves). Planned units (status: planned) may omit subscriptionId.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "scope",
+    "mode",
+    "stage",
+    "stack"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{1,78}[a-z0-9]$",
+      "description": "Unique across the repo. Also the Deployment Stack name."
+    },
+    "scope": {
+      "type": "string",
+      "enum": [
+        "tenant",
+        "managementGroup",
+        "subscription",
+        "resourceGroup"
+      ]
+    },
+    "managementGroupId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._()-]{1,90}$"
+    },
+    "subscriptionId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "resourceGroup": {
+      "type": "string",
+      "pattern": "^[-\\w._()]{1,90}$"
+    },
+    "location": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+$"
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "adoption",
+        "managed"
+      ],
+      "description": "Same meaning as the what-if gate's modes (ci/what-if-gate/README.md)."
+    },
+    "stage": {
+      "type": "string",
+      "enum": [
+        "nonprod",
+        "prod",
+        "global"
+      ],
+      "description": "Drives deploy promotion order: global and nonprod before prod."
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "active",
+        "planned",
+        "disabled"
+      ],
+      "description": "Default active. planned = the target (usually the subscription) doesn't exist yet: subscriptionId may be omitted, lint/PSRule still check the unit, but the what-if gate and deploys skip it. Switch to active in the PR that adds the real subscription ID. disabled = the subscription exists but is disabled in Azure (read-only; ARM refuses even a what-if): lint/PSRule still check the unit, the what-if gate and deploys skip it. Set it in the PR that codifies the disable; switch back to active if the subscription is re-enabled, or remove the unit when it is cancelled (ADR-0009)."
+    },
+    "stack": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "actionOnUnmanage",
+        "denySettingsMode"
+      ],
+      "properties": {
+        "actionOnUnmanage": {
+          "type": "string",
+          "enum": [
+            "detachAll",
+            "deleteResources",
+            "deleteAll"
+          ],
+          "description": "az stack --action-on-unmanage. ADR-0006: detachAll unless a unit has explicitly opted in to deletes."
+        },
+        "denySettingsMode": {
+          "type": "string",
+          "enum": [
+            "none",
+            "denyDelete",
+            "denyWriteAndDelete"
+          ],
+          "description": "az stack --deny-settings-mode. ADR-0006: none until the unit is managed and a break-glass exclusion is agreed."
+        }
+      }
+    },
+    "dependsOn": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Names of units that must deploy first (e.g. the subscription unit that creates this RG)."
+    }
+  }
+}

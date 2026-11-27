@@ -1,0 +1,237 @@
+name: drift-detect
+
+# ADR-0010. Previews every `mode: adoption` unit against live and reports
+# what no longer matches. Adoption units exist to prove the code describes
+# what is already running; this is the job that keeps proving it.
+#
+# Why it is scheduled rather than part of the PR gate: drift has nothing to
+# do with anybody's pull request. Six Field Services units drifted within
+# days of adoption because app pipelines shipped new container images, Azure
+# ran a managed Postgres upgrade, and somebody changed an env var directly in
+# production. None of that involves editing this repo, so no PR would have
+# caught it. Before this workflow, drift was only noticed when a PR happened
+# to touch a global file -- an accident, not a design.
+#
+# Cadence (ADR-0010, decided 2026-09-29): prod-stage units nightly, because
+# drift in production is worth knowing about within a day; everything else
+# weekly, because it is not and the noise is not free.
+#
+# READ-ONLY. It runs `az deployment ... what-if`, which computes a preview
+# and changes nothing, under an identity holding only Reader + Pike IaC
+# What-If Operator. It deploys nothing, and it never edits the repo: it
+# reports, and a human decides whether live is right and the code should
+# follow, or the code is right and live should be corrected (ADR-0006).
+#
+# workflow_dispatch is allowed, unlike deploy workflows: this only reads, and
+# its one input selects a narrower slice rather than a wider one.
+#
+# OFF until the read-only plan identity exists (ADR-0008 `id-iac-plan-main`:
+# Reader + What-If Operator, federated to the `plan` environment). Turn it on
+# with repo variables DRIFT_DETECT_ENABLED=true and AZURE_PLAN_CLIENT_ID.
+# Deliberately NOT the PR identity: a `pull_request` workflow runs the PR
+# branch's own code, so that token is reachable by anyone with repo write
+# access (ADR-0008 §5). This one runs only from `main` on a schedule.
+
+on:
+  schedule:
+    - cron: "0 3 * * *"   # nightly 03:00 UTC  -> prod
+    - cron: "0 4 * * 0"   # Sundays 04:00 UTC  -> nonprod
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: "Which stage to check (all = every adoption unit)"
+        required: false
+        default: "all"
+        type: choice
+        options: ["all", "prod", "nonprod"]
+
+permissions:
+  contents: read
+
+concurrency:
+  # Never two drift runs at once, and never cancel one in flight: a partial
+  # sweep that reported "no drift" for units it never previewed would be
+  # worse than no run at all.
+  group: drift-detect
+  cancel-in-progress: false
+
+jobs:
+  detect:
+    runs-on: ubuntu-latest
+    if: vars.DRIFT_DETECT_ENABLED == 'true'
+    environment: plan
+    # 129 adoption units at ~18s each is ~40 minutes serial; at concurrency
+    # 12 it is a few minutes. The cap is for a hang, not a budget (#108).
+    timeout-minutes: 90
+    permissions:
+      id-token: write
+      contents: read
+      issues: write      # the drift report is an issue; see "Report drift"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Decide which stage this run covers
+        id: scope
+        env:
+          INPUT_STAGE: ${{ inputs.stage }}
+          CRON: ${{ github.event.schedule }}
+        run: |
+          # A manual run picks its own slice; a scheduled one is decided by
+          # which cron fired. Keep the mapping here rather than in two places.
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            STAGE="$INPUT_STAGE"
+            [ "$STAGE" = "all" ] && STAGE=""
+          elif [ "$CRON" = "0 3 * * *" ]; then
+            STAGE="prod"
+          else
+            STAGE="nonprod"
+          fi
+          echo "stage=$STAGE" >> "$GITHUB_OUTPUT"
+          echo "label=${STAGE:-all stages}" >> "$GITHUB_OUTPUT"
+
+      - name: Azure login (OIDC, read-only plan identity)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_PLAN_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+
+      - name: Select the adoption units for this run
+        env:
+          STAGE: ${{ steps.scope.outputs.stage }}
+        run: |
+          args=(--mode adoption)
+          [ -n "$STAGE" ] && args+=(--stage "$STAGE")
+          bash ci/what-if-gate/select-units.sh "${args[@]}" > drift-units.json
+          echo "Selected $(jq '.units | length' drift-units.json) adoption unit(s)."
+
+      - name: What-if every selected unit
+        id: gate
+        env:
+          CONCURRENCY: ${{ vars.DRIFT_DETECT_CONCURRENCY || '12' }}
+        run: |
+          # No --allow: override labels belong to a PR a reviewer is looking
+          # at. There is no reviewer here, so nothing is waved through.
+          set +e
+          bash ci/what-if-gate/run-gate.sh \
+            --units drift-units.json \
+            --concurrency "$CONCURRENCY" \
+            --markdown drift-report.md
+          echo "rc=$?" >> "$GITHUB_OUTPUT"
+          set -e
+          cat drift-report.md >> "$GITHUB_STEP_SUMMARY"
+
+      # Implementation plan R9. What-if only previews what a unit declares,
+      # so it can't see a Container App nobody declared, and an app the
+      # pipeline was meant to deploy but never did isn't drift to it either.
+      # One Resource Graph query (pike_request_engine/live.py) compares the
+      # registry with what's running. It covers every stage, so it runs on
+      # the nightly prod run and manual runs, not again on Sunday's nonprod
+      # one. Report only: it never changes the run's outcome, and a failed
+      # query is noted rather than failing the drift run.
+      - uses: astral-sh/setup-uv@v10.3.3
+        if: steps.scope.outputs.stage != 'nonprod'
+      - name: Declared vs live (Container Apps, every stage)
+        if: steps.scope.outputs.stage != 'nonprod'
+        run: |
+          az extension add --name resource-graph --upgrade --only-show-errors
+          if uv run --quiet --locked --no-dev --project platform-mcp \
+               python -m pike_request_engine.live --root . --azure \
+                 --markdown declared-vs-live.md --section declared-vs-live > declared-vs-live.json; then
+            {
+              echo ""
+              cat declared-vs-live.md
+              echo "Declared-not-live is either not deployed yet (a request or appName the"
+              echo "pipeline hasn't shipped) or deleted live. Live-not-declared is drift: codify"
+              echo "it into its unit, or give its resource group one."
+            } | tee -a "$GITHUB_STEP_SUMMARY" >> drift-report.md
+          else
+            echo "::warning::Declared-vs-live query failed; see the log."
+            printf '\n## Declared vs live\n\nNot available this run: the Resource Graph query failed.\n' \
+              | tee -a "$GITHUB_STEP_SUMMARY" >> drift-report.md
+          fi
+
+      - name: Upload the drift report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: drift-report-${{ steps.scope.outputs.stage || 'all' }}-${{ github.run_id }}
+          path: |
+            drift-report.md
+            drift-units.json
+            declared-vs-live.json
+          retention-days: 90
+
+      # One open issue per stage, updated in place. A new issue every night
+      # would train people to close them unread, which is the failure mode
+      # ADR-0010 names: an unowned recurring alarm is worse than no alarm.
+      - name: Report drift
+        if: steps.gate.outputs.rc == '2'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGE: ${{ steps.scope.outputs.stage }}
+          LABEL: ${{ steps.scope.outputs.label }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          TITLE="Drift detected in adopted units (${LABEL})"
+          {
+            echo "The scheduled drift run found adopted units that no longer match live."
+            echo ""
+            echo "**This is not necessarily a fault.** Adoption units drift for reasons"
+            echo "that have nothing to do with this repo: app pipelines ship new container"
+            echo "images, Azure performs managed upgrades, and people occasionally change"
+            echo "things in the portal. Deciding whether live is right and the code should"
+            echo "follow, or the code is right and live should be corrected, is a human"
+            echo "judgement (ADR-0006). Nothing has been changed automatically."
+            echo ""
+            echo "- Run: ${RUN_URL}"
+            echo "- Scope: \`mode: adoption\`, stage \`${LABEL}\`"
+            echo ""
+            cat drift-report.md
+          } > issue-body.md
+
+          # --force is create-or-update, so this is safe to run every time.
+          # Without it the first drift report would fail on a missing label.
+          gh label create drift --color B60205 --force \
+            --description "Adopted units no longer match live (ADR-0010)" >/dev/null
+
+          # Match on the exact title rather than gh's --search, which is
+          # fuzzy and would happily update the wrong stage's issue.
+          EXISTING=$(gh issue list --state open --label drift --limit 100 \
+                       --json number,title --jq "[.[] | select(.title == \"$TITLE\")][0].number // empty")
+          if [ -n "$EXISTING" ]; then
+            gh issue edit "$EXISTING" --body-file issue-body.md
+            gh issue comment "$EXISTING" --body "Still drifting as of ${RUN_URL}"
+            echo "Updated issue #${EXISTING}."
+          else
+            gh issue create --title "$TITLE" --body-file issue-body.md \
+              --label drift > new-issue.txt
+            echo "Opened $(cat new-issue.txt)."
+          fi
+
+      # Closing on a clean run is what stops the issue becoming wallpaper.
+      - name: Close the drift issue when everything matches again
+        if: steps.gate.outputs.rc == '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LABEL: ${{ steps.scope.outputs.label }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          TITLE="Drift detected in adopted units (${LABEL})"
+          EXISTING=$(gh issue list --state open --label drift --limit 100 \
+                       --json number,title --jq "[.[] | select(.title == \"$TITLE\")][0].number // empty")
+          if [ -n "$EXISTING" ]; then
+            gh issue close "$EXISTING" --comment "All adopted ${LABEL} units match live again as of ${RUN_URL}."
+            echo "Closed issue #${EXISTING}."
+          fi
+
+      - name: Surface the outcome
+        run: |
+          case "${{ steps.gate.outputs.rc }}" in
+            0) echo "No drift: every adopted unit still matches live." ;;
+            # Report only (ADR-0010): there is no PR to block, but the job
+            # goes red so a drift run is visible in the Actions list without
+            # opening it. Triage happens on the issue.
+            2) echo "::error::Drift detected; see the issue and the job summary."; exit 1 ;;
+            *) echo "::error::The what-if gate failed to run (exit ${{ steps.gate.outputs.rc }})."; exit 1 ;;
+          esac

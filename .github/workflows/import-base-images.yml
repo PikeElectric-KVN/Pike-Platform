@@ -1,0 +1,53 @@
+name: import-base-images
+
+# Imports golden-paths/containerize-service/base-images.md's approved
+# images into a target ACR — see that script's own header for why
+# (replaces a cross-repo-checkout-based allowlist check that no
+# consuming repo's default GITHUB_TOKEN can actually satisfy,
+# GAPS.md #115).
+#
+# Run manually once per domain ACR when onboarding, and again whenever
+# base-images.md changes (a golden-path version bump, AGENTS.md §5).
+# Not yet triggered automatically on every base-images.md change across
+# every known domain ACR — there's no registry of "every domain's ACR"
+# to loop over today; add that once a second or third domain actually
+# needs re-syncing, not speculatively.
+
+on:
+  workflow_dispatch:
+    inputs:
+      acr_name:
+        description: "Target ACR name (not the login server — just the registry name, e.g. 'crmdmnonprodeastus2001')."
+        required: true
+        type: string
+      client_id:
+        description: "OIDC identity with AcrPush on the target ACR — e.g. a domain's app-platform-stack deploy identity, which already has this grant."
+        required: true
+        type: string
+      tenant_id:
+        required: true
+        type: string
+      subscription_id:
+        description: "Subscription the target ACR lives in."
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Azure login (OIDC)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ inputs.client_id }}
+          tenant-id: ${{ inputs.tenant_id }}
+          subscription-id: ${{ inputs.subscription_id }}
+
+      - name: Import approved base images
+        run: bash golden-paths/containerize-service/import-base-images.sh "${{ inputs.acr_name }}"

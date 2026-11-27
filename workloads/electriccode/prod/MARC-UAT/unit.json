@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "electriccode-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "electriccode-prod-marc-uat",
+  "resourceGroup": "MARC-UAT",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "7e8ce1e2-5b16-4b88-b2b4-b81f7712ee5f"
+}

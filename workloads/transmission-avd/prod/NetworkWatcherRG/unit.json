@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "transmission-avd-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "transmission-avd-prod-networkwatcherrg",
+  "resourceGroup": "NetworkWatcherRG",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "1ef331ed-cebc-450b-8aad-e55361ca022e"
+}

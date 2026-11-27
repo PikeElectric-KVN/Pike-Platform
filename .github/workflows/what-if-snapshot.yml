@@ -1,0 +1,78 @@
+name: what-if-snapshot
+
+# Saves every active unit's raw what-if result from main, nightly, so a PR
+# that changes only how results are judged (noise.json, evaluate-what-if.sh)
+# can judge last night's results with its own rules instead of previewing
+# all ~600 units again. Those PRs took 30-70 minutes (#259 55, #275 33); with
+# the snapshot, about a minute. iac-ci's what-if job decides when a snapshot
+# may be used (ci/what-if-gate/what-if-snapshot-reuse.sh) and falls back to
+# the full preview whenever it may not.
+#
+# READ-ONLY, like drift-detect: `az deployment ... what-if` under the plan
+# identity (Reader + Pike IaC What-If Operator), from main only. It never
+# fails on findings: blocked verdicts are drift-detect's business, and a
+# snapshot of a blocked unit is still the right input for re-judging it.
+#
+# Turn off with repo variable WHATIF_SNAPSHOT_ENABLED=false; PRs then always
+# run the full preview.
+
+on:
+  schedule:
+    - cron: "30 5 * * *"   # daily 05:30 UTC, after drift-detect
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: what-if-snapshot
+  cancel-in-progress: false
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    if: vars.WHATIF_SNAPSHOT_ENABLED != 'false' && github.ref == 'refs/heads/main'
+    environment: plan
+    # ~600 units at ~18s each and 16 in flight is ~12 minutes; the cap is for
+    # a hang.
+    timeout-minutes: 60
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Azure login (OIDC, read-only plan identity)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_PLAN_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+
+      - name: What-if every active unit, saving the raw results
+        env:
+          CONCURRENCY: ${{ vars.WHATIF_GATE_CONCURRENCY || '16' }}
+        run: |
+          mkdir -p snapshot
+          # Record the time and commit first: a result is only as fresh as
+          # the start of the run.
+          jq -n --arg sha "$GITHUB_SHA" --arg createdAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{sha: $sha, createdAt: $createdAt}' > snapshot/meta.json
+          set +e
+          bash ci/what-if-gate/run-gate.sh --concurrency "$CONCURRENCY" --save-raw snapshot --markdown snapshot-report.md
+          rc=$?
+          set -e
+          # 0 pass, 2 some unit blocked: both are a complete snapshot. 1 is
+          # a usage or tooling failure: publish nothing rather than a
+          # partial set.
+          if [ "$rc" -eq 1 ]; then
+            echo "::error::run-gate failed to run; no snapshot published"
+            exit 1
+          fi
+          echo "Saved $(find snapshot -name '*.json' ! -name meta.json | wc -l) unit result(s) at $(jq -r .sha snapshot/meta.json)." >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: what-if-snapshot
+          path: snapshot/
+          retention-days: 3

@@ -1,0 +1,27 @@
+[
+  {"databaseId": 105, "headSha": "eee", "status": "completed", "conclusion": "success", "createdAt": "2026-11-05T12:00:00Z", "url": "https://github.com/PikeElectric/pike-platform/actions/runs/105",
+   "jobs": {"plan": "success", "whatif-recheck": null, "deploy": null},
+   "plan": {"mode": "dry-run", "deployCount": 0, "waves": [], "skipped": [
+     {"name": "field-services-nonprod-rg-crewboard-dev", "path": "workloads/field-services/nonprod/rg-crewboard-dev", "reason": "preview only: only a global tooling file changed, nothing in the unit itself"},
+     {"name": "field-services-nonprod-rg-crewboard-qa", "path": "workloads/field-services/nonprod/rg-crewboard-qa", "reason": "preview only: only a global tooling file changed, nothing in the unit itself"},
+     {"name": "field-services-nonprod-rg-crewboard-uat", "path": "workloads/field-services/nonprod/rg-crewboard-uat", "reason": "preview only: only a global tooling file changed, nothing in the unit itself"}]}},
+  {"databaseId": 104, "headSha": "ddd", "status": "in_progress", "conclusion": null, "createdAt": "2026-11-04T12:00:00Z", "url": "https://github.com/PikeElectric/pike-platform/actions/runs/104",
+   "jobs": {"plan": "success", "whatif-recheck": null, "deploy": null},
+   "plan": {"mode": "dry-run", "deployCount": 1, "skipped": [], "waves": [
+     {"stage": "nonprod", "requiresApproval": false, "order": 1, "units": [
+       {"name": "field-services-nonprod-rg-crewboard-uat", "path": "workloads/field-services/nonprod/rg-crewboard-uat", "subscriptionId": "00000000-0000-0000-0000-000000000000", "resourceGroup": "rg-crewboard-uat", "mode": "managed", "command": "az stack group create ..."}]}]}},
+  {"databaseId": 103, "headSha": "ccc", "status": "completed", "conclusion": "success", "createdAt": "2026-11-03T12:00:00Z", "url": "https://github.com/PikeElectric/pike-platform/actions/runs/103",
+   "jobs": {"plan": "success", "whatif-recheck": "success", "deploy": "success"},
+   "plan": {"mode": "dry-run", "deployCount": 2, "skipped": [], "waves": [
+     {"stage": "nonprod", "requiresApproval": false, "order": 1, "units": [
+       {"name": "field-services-nonprod-rg-crewboard-dev", "path": "workloads/field-services/nonprod/rg-crewboard-dev", "subscriptionId": "00000000-0000-0000-0000-000000000000", "resourceGroup": "rg-crewboard-dev", "mode": "managed", "command": "az stack group create ..."},
+       {"name": "field-services-nonprod-rg-crewboard-qa", "path": "workloads/field-services/nonprod/rg-crewboard-qa", "subscriptionId": "00000000-0000-0000-0000-000000000000", "resourceGroup": "rg-crewboard-qa", "mode": "managed", "command": "az stack group create ..."}]}]}},
+  {"databaseId": 102, "headSha": "bbb", "status": "completed", "conclusion": "success", "createdAt": "2026-11-02T12:00:00Z", "url": "https://github.com/PikeElectric/pike-platform/actions/runs/102",
+   "jobs": {"plan": "success", "whatif-recheck": null, "deploy": null},
+   "plan": null},
+  {"databaseId": 101, "headSha": "aaa", "status": "completed", "conclusion": "failure", "createdAt": "2026-11-01T12:00:00Z", "url": "https://github.com/PikeElectric/pike-platform/actions/runs/101",
+   "jobs": {"plan": "success", "whatif-recheck": "success", "deploy": "failure"},
+   "plan": {"mode": "dry-run", "deployCount": 1, "skipped": [], "waves": [
+     {"stage": "nonprod", "requiresApproval": false, "order": 1, "units": [
+       {"name": "field-services-nonprod-rg-crewboard-dev", "path": "workloads/field-services/nonprod/rg-crewboard-dev", "subscriptionId": "00000000-0000-0000-0000-000000000000", "resourceGroup": "rg-crewboard-dev", "mode": "managed", "command": "az stack group create ..."}]}]}}
+]

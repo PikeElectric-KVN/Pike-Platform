@@ -1,0 +1,6 @@
+{
+  "_fixture_note": "Synthetic. what-if completed but reported an error (the ErrorResponse envelope).",
+  "status": "Failed",
+  "error": {"code": "InvalidTemplate", "message": "Deployment template validation failed: 'The resource Microsoft.Network/virtualNetworks/vnet is not defined in the template.'"},
+  "changes": []
+}

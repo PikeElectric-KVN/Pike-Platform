@@ -1,0 +1,329 @@
+name: github-repo-request-fulfillment
+
+# Fulfillment for golden-paths/github-repo-request (S15.3/S15.4).
+#
+# Triggered by Jira's Automation rule (not by anything in this repo) —
+# see golden-paths/github-repo-request/jira-automation-rule.md for the
+# exact rule config. Jira's "Send web request" action calls GitHub's
+# REST API directly to fire a `repository_dispatch` event on this repo
+# when a "GitHub Repository Request" ticket is transitioned to
+# Approved (confirmed 2026-09-17: this ticket type has a human
+# approval step, so automation triggers on that transition, not on
+# ticket creation).
+#
+# Authenticates as a narrowly-scoped GitHub App (org-level
+# Administration: write only — nothing broader, per the E15 epic's own
+# constraint), using actions/create-github-app-token, not a stored PAT.
+# The App itself must be created once, manually, by an org owner —
+# that's a real one-time bootstrap step this workflow can't do for
+# itself. See the golden path README's prerequisites.
+#
+# Payload contract (client_payload, from Jira's Insight/Assets Employee
+# object per the 2026-09-17 confirmation that it already carries these
+# — no new Jira form fields needed):
+#   githubUsername   - requester's GitHub username
+#   owningTeam       - GitHub team slug to grant repo access to
+#   repoName         - requested repository name
+#   template         - approved template repo (org/name) — required
+#                       unless archetype is set (see below)
+#   jiraIssueKey     - for the write-back comment/transition
+#
+# Optional fields (BACKLOG.md S19.2, golden-paths/new-service) — set
+# only for a "new service" request, not a plain repo request. Setting
+# `archetype` is what distinguishes the two: E15's original flow (no
+# archetype) is completely unchanged, `template` still comes straight
+# from the payload. When `archetype` is set, `template` is resolved
+# from it instead via resolve-archetype.sh, and a manifest is
+# committed to the new repo for S19.3's fulfillment step to consume:
+#   archetype        - api-service | worker | static-frontend |
+#                      api-service-python | worker-python
+#   domain            - which domain this service belongs to (drives
+#                       S19.3's subscription/registry/network wiring)
+#   environment       - dev | qa | uat | prod (tag value; also selects
+#                       the domain file's nonprod vs prod band,
+#                       domains/<domain>.json)
+#   needsDatabase     - "true"/"false"
+#   databaseEngine    - sql-database | postgresql-flexible-server
+#                       (required if needsDatabase is "true")
+#   needsAppIdentity  - "true"/"false"
+
+on:
+  repository_dispatch:
+    types: [github-repo-request]
+
+permissions:
+  contents: read
+
+jobs:
+  fulfill:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Validate payload
+        run: |
+          for field in githubUsername owningTeam repoName jiraIssueKey; do
+            value=$(echo '${{ toJSON(github.event.client_payload) }}' | jq -r ".${field} // empty")
+            if [ -z "$value" ]; then
+              echo "::error::Missing required field '$field' in repository_dispatch payload"
+              exit 1
+            fi
+          done
+
+          ARCHETYPE=$(echo '${{ toJSON(github.event.client_payload) }}' | jq -r ".archetype // empty")
+          TEMPLATE=$(echo '${{ toJSON(github.event.client_payload) }}' | jq -r ".template // empty")
+          if [ -z "$ARCHETYPE" ] && [ -z "$TEMPLATE" ]; then
+            echo "::error::Missing required field 'template' — required when 'archetype' isn't set (plain repo request)"
+            exit 1
+          fi
+
+          if [ -n "$ARCHETYPE" ]; then
+            ENVIRONMENT=$(echo '${{ toJSON(github.event.client_payload) }}' | jq -r ".environment // empty")
+            case "$ENVIRONMENT" in
+              dev|qa|uat|prod) ;;
+              *)
+                echo "::error::Missing or invalid 'environment' (expected dev, qa, uat, or prod) — required for new-service requests"
+                exit 1
+                ;;
+            esac
+          fi
+
+          NEEDS_DB=$(echo '${{ toJSON(github.event.client_payload) }}' | jq -r ".needsDatabase // empty")
+          DB_ENGINE=$(echo '${{ toJSON(github.event.client_payload) }}' | jq -r ".databaseEngine // empty")
+          if [ "$NEEDS_DB" = "true" ] && [ -z "$DB_ENGINE" ]; then
+            echo "::error::needsDatabase is true but databaseEngine wasn't set — must be sql-database or postgresql-flexible-server"
+            exit 1
+          fi
+
+      - name: Resolve archetype to template (new-service requests only)
+        id: resolve-archetype
+        env:
+          # Env var, not interpolated directly into the shell command —
+          # this is user-supplied request data (validated by
+          # resolve-archetype.sh, but only after the shell has already
+          # parsed the line, so injection has to be avoided before that).
+          ARCHETYPE: ${{ github.event.client_payload.archetype }}
+          ORG: ${{ github.repository_owner }}
+        run: |
+          golden-paths/github-repo-request/resolve-archetype.sh > /tmp/resolved-template
+          echo "template=$(cat /tmp/resolved-template)" >> "$GITHUB_OUTPUT"
+
+      - name: Generate GitHub App installation token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.REPO_REQUEST_APP_ID }}
+          private-key: ${{ secrets.REPO_REQUEST_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+
+      - name: Create repository from approved template
+        id: create-repo
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          ORG="${{ github.repository_owner }}"
+          REPO="${{ github.event.client_payload.repoName }}"
+          TEMPLATE="${{ steps.resolve-archetype.outputs.template || github.event.client_payload.template }}"
+          if gh repo view "$ORG/$REPO" &>/dev/null; then
+            echo "::error::Repository $ORG/$REPO already exists — name collision, not fulfilling automatically."
+            exit 1
+          fi
+          gh repo create "$ORG/$REPO" --template "$TEMPLATE" --private --confirm
+          echo "repo-url=https://github.com/$ORG/$REPO" >> "$GITHUB_OUTPUT"
+
+      - name: Apply branch protection, secret scanning, Dependabot
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          ORG="${{ github.repository_owner }}"
+          REPO="${{ github.event.client_payload.repoName }}"
+          DEFAULT_BRANCH=$(gh api "repos/$ORG/$REPO" --jq .default_branch)
+
+          gh api --method PUT "repos/$ORG/$REPO/branches/$DEFAULT_BRANCH/protection" \
+            --input - <<EOF
+          {
+            "required_status_checks": null,
+            "enforce_admins": true,
+            "required_pull_request_reviews": {
+              "required_approving_review_count": 1
+            },
+            "restrictions": null
+          }
+          EOF
+
+          gh api --method PATCH "repos/$ORG/$REPO" \
+            -f "security_and_analysis[secret_scanning][status]=enabled" \
+            -f "security_and_analysis[secret_scanning_push_protection][status]=enabled"
+
+          gh api --method PUT "repos/$ORG/$REPO/vulnerability-alerts"
+          gh api --method PUT "repos/$ORG/$REPO/automated-security-fixes"
+
+      - name: Grant requester and owning team access
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          ORG="${{ github.repository_owner }}"
+          REPO="${{ github.event.client_payload.repoName }}"
+          gh api --method PUT "repos/$ORG/$REPO/collaborators/${{ github.event.client_payload.githubUsername }}" \
+            -f permission=maintain
+          gh api --method PUT "orgs/$ORG/teams/${{ github.event.client_payload.owningTeam }}/repos/$ORG/$REPO" \
+            -f permission=maintain
+
+      - name: Commit new-service request manifest (new-service requests only)
+        if: github.event.client_payload.archetype != ''
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          # Passed as env vars, not interpolated into the script body —
+          # domain is free text from the request payload, and building
+          # a string by pasting untrusted input into inline Python/shell
+          # is exactly the injection shape to avoid, even for an
+          # internal, Jira-gated trigger.
+          MANIFEST_ARCHETYPE: ${{ github.event.client_payload.archetype }}
+          MANIFEST_DOMAIN: ${{ github.event.client_payload.domain }}
+          MANIFEST_ENVIRONMENT: ${{ github.event.client_payload.environment }}
+          MANIFEST_NEEDS_DATABASE: ${{ github.event.client_payload.needsDatabase }}
+          MANIFEST_DATABASE_ENGINE: ${{ github.event.client_payload.databaseEngine }}
+          MANIFEST_NEEDS_APP_IDENTITY: ${{ github.event.client_payload.needsAppIdentity }}
+        run: |
+          ORG="${{ github.repository_owner }}"
+          REPO="${{ github.event.client_payload.repoName }}"
+          DEFAULT_BRANCH=$(gh api "repos/$ORG/$REPO" --jq .default_branch)
+
+          # Well-defined input contract the next step (S19.3's own
+          # substitution) consumes, instead of re-parsing the Jira
+          # payload itself — also committed to the repo as a durable
+          # record of what was requested.
+          python3 -c "
+          import json, os
+          manifest = {
+              'archetype': os.environ.get('MANIFEST_ARCHETYPE') or None,
+              'domain': os.environ.get('MANIFEST_DOMAIN') or None,
+              'environment': os.environ.get('MANIFEST_ENVIRONMENT') or None,
+              'needsDatabase': os.environ.get('MANIFEST_NEEDS_DATABASE') == 'true',
+              'databaseEngine': os.environ.get('MANIFEST_DATABASE_ENGINE') or None,
+              'needsAppIdentity': os.environ.get('MANIFEST_NEEDS_APP_IDENTITY') == 'true',
+          }
+          with open('/tmp/new-service-request.json', 'w') as f:
+              json.dump(manifest, f, indent=2)
+          "
+          CONTENT_B64=$(base64 -i /tmp/new-service-request.json | tr -d '\n')
+          gh api --method PUT "repos/$ORG/$REPO/contents/.pike/new-service-request.json" \
+            -f message="chore: record new-service request (golden-paths/new-service)" \
+            -f content="$CONTENT_B64" \
+            -f branch="$DEFAULT_BRANCH"
+
+      - name: Substitute domain values and chain optional add-ons (new-service requests only, S19.3/S19.4)
+        if: github.event.client_payload.archetype != ''
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          SUB_APP_NAME: ${{ github.event.client_payload.repoName }}
+          SUB_ENVIRONMENT: ${{ github.event.client_payload.environment }}
+          SUB_DOMAIN: ${{ github.event.client_payload.domain }}
+          SUB_OWNING_TEAM: ${{ github.event.client_payload.owningTeam }}
+        run: |
+          ORG="${{ github.repository_owner }}"
+          REPO="${{ github.event.client_payload.repoName }}"
+
+          # Domain lookup key must match a domains/<domain>.json file name
+          # exactly (lowercase, hyphenated) — no fuzzy matching, a typo'd
+          # domain should fail loud, not silently resolve to nothing.
+          DOMAIN_SLUG=$(echo "$SUB_DOMAIN" | tr '[:upper:] ' '[:lower:]-')
+          TIER="non-prod"
+          [ "$SUB_ENVIRONMENT" = "prod" ] && TIER="prod"
+
+          if ! python3 golden-paths/new-service/domain-config.py "$DOMAIN_SLUG" "$SUB_ENVIRONMENT" > /tmp/domain-config.json; then
+            echo "::warning::Domain \"$DOMAIN_SLUG\" ($TIER) has no domains/$DOMAIN_SLUG.json band for $SUB_ENVIRONMENT — no values available, every token stays a visible placeholder. See golden-paths/new-service/domains.md."
+          fi
+
+          python3 -c "
+          import json, os
+
+          domain_config = json.load(open('/tmp/domain-config.json'))
+
+          values = {
+              'APP_NAME': os.environ['SUB_APP_NAME'],
+              'ENVIRONMENT': os.environ['SUB_ENVIRONMENT'],
+              'COST_CENTER': domain_config.get('costCenter'),
+              'OWNER': domain_config.get('owner') or os.environ.get('SUB_OWNING_TEAM'),
+              'ACR_LOGIN_SERVER': domain_config.get('acrLoginServer'),
+              'CONTAINER_APPS_ENVIRONMENT_NAME': domain_config.get('containerAppsEnvironmentName'),
+              'RESOURCE_GROUP': domain_config.get('resourceGroup'),
+              'LOG_ANALYTICS_WORKSPACE_ID': domain_config.get('logAnalyticsWorkspaceId'),
+              'NOTIFICATION_EMAILS': json.dumps([f\"{os.environ.get('SUB_OWNING_TEAM', 'platform')}@pike.com\"]),
+          }
+          json.dump(values, open('/tmp/substitution-values.json', 'w'))
+          "
+
+          rm -rf /tmp/new-service-clone
+          gh repo clone "$ORG/$REPO" /tmp/new-service-clone -- --quiet
+          RESULT=$(python3 golden-paths/new-service/substitute-tokens.py /tmp/new-service-clone /tmp/substitution-values.json)
+          echo "Substitution result: $RESULT"
+
+          # S19.4: chain optional database/app-identity requests, using
+          # the same domain lookup already resolved above.
+          NEEDS_DB="${{ github.event.client_payload.needsDatabase }}"
+          NEEDS_APP_ID="${{ github.event.client_payload.needsAppIdentity }}"
+          if [ "$NEEDS_DB" = "true" ] || [ "$NEEDS_APP_ID" = "true" ]; then
+            NEEDS_DB_ENV="$NEEDS_DB" NEEDS_APP_ID_ENV="$NEEDS_APP_ID" \
+              DB_ENGINE_ENV="${{ github.event.client_payload.databaseEngine }}" \
+              APP_NAME_ENV="$REPO" ORG_ENV="$ORG" OWNING_TEAM_ENV="${{ github.event.client_payload.owningTeam }}" \
+              ENVIRONMENT_ENV="${{ github.event.client_payload.environment }}" \
+              python3 -c "
+          import json, os
+          domain_config = json.load(open('/tmp/domain-config.json'))
+          request = {
+              'appName': os.environ['APP_NAME_ENV'],
+              'githubOrg': os.environ['ORG_ENV'],
+              'githubRepo': os.environ['APP_NAME_ENV'],
+              'owningTeam': os.environ['OWNING_TEAM_ENV'],
+              'environment': os.environ['ENVIRONMENT_ENV'],
+              'needsDatabase': os.environ['NEEDS_DB_ENV'] == 'true',
+              'databaseEngine': os.environ.get('DB_ENGINE_ENV') or None,
+              'needsAppIdentity': os.environ['NEEDS_APP_ID_ENV'] == 'true',
+              'domainConfig': domain_config,
+          }
+          json.dump(request, open('/tmp/addon-request.json', 'w'))
+          "
+            ADDON_RESULT=$(python3 golden-paths/new-service/generate-addon-requests.py /tmp/new-service-clone /tmp/addon-request.json)
+            echo "Add-on generation result: $ADDON_RESULT"
+          fi
+
+          cd /tmp/new-service-clone
+          if ! git diff --quiet || [ -n "$(git status --porcelain)" ]; then
+            git config user.name "pike-platform-bot"
+            git config user.email "pike-platform-bot@users.noreply.github.com"
+            git add -A
+            git commit -m "chore: substitute domain values and chain requested add-ons for $DOMAIN_SLUG/$TIER (golden-paths/new-service)"
+            git push
+          else
+            echo "No changes applied — domain config had nothing to give (all tokens remain, see warning above if domain wasn't found), and no add-ons were requested."
+          fi
+
+      - name: Write back to Jira (comment + transition to Done)
+        if: always()
+        env:
+          JIRA_BASE_URL: ${{ vars.JIRA_BASE_URL }}
+          JIRA_EMAIL: ${{ vars.JIRA_AUTOMATION_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          ISSUE_KEY: ${{ github.event.client_payload.jiraIssueKey }}
+          REPO_URL: ${{ steps.create-repo.outputs.repo-url }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          AUTH=$(echo -n "$JIRA_EMAIL:$JIRA_API_TOKEN" | base64)
+          if [ "$JOB_STATUS" = "success" ]; then
+            COMMENT="Repository provisioned: $REPO_URL"
+            TRANSITION_NAME="Done"
+          else
+            COMMENT="Automated fulfillment failed — see golden-paths/github-repo-request/runbook.md and the workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            TRANSITION_NAME="Needs Manual Fulfillment"
+          fi
+          curl -s -X POST "$JIRA_BASE_URL/rest/api/3/issue/$ISSUE_KEY/comment" \
+            -H "Authorization: Basic $AUTH" -H "Content-Type: application/json" \
+            -d "{\"body\":{\"type\":\"doc\",\"version\":1,\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"$COMMENT\"}]}]}}"
+          # Transition name -> ID lookup: Jira's transition IDs are
+          # instance-specific, not portable across projects. This
+          # curl only logs the intent — the actual transition call
+          # needs the real transition ID looked up once and hardcoded
+          # per golden-paths/github-repo-request/README.md's setup
+          # steps, since it can't be discovered generically here.
+          echo "Would transition $ISSUE_KEY to '$TRANSITION_NAME' — see README for wiring the real transition ID."

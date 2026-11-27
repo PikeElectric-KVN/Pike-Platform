@@ -1,0 +1,22 @@
+# Dependabot: weekly pull requests for the actions our workflows and local
+# actions (.github/actions/*) call. Actions are pinned to release tags
+# (.github/zizmor.yml); ci/github/action-runtimes.tests.ps1 checks each new
+# major. Bicep module versions stay with Renovate's bicep manager, and the
+# actionlint and zizmor versions in iac-ci.yml are bumped by hand.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories:
+      - "/"
+      - "/.github/actions/*"
+    schedule:
+      interval: weekly
+    # Wait 7 days after a release before proposing it (zizmor's dependabot-cooldown).
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: ci

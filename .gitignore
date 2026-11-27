@@ -1,0 +1,18 @@
+# Bicep
+*.bicep.json
+.bicep/
+
+# Python
+__pycache__/
+*.pyc
+
+# OS
+.DS_Store
+
+# Editors
+.vscode/
+.idea/
+
+# Local env
+*.env
+.env.local

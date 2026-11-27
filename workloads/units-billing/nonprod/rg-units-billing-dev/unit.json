@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "units-billing-nonprod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "units-billing-nonprod-rg-units-billing-dev",
+  "resourceGroup": "rg-units-billing-dev",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "nonprod",
+  "subscriptionId": "7641bcfa-bd27-4b91-a6d5-68df2afc87d0"
+}

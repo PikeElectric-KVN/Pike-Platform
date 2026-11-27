@@ -1,0 +1,3 @@
+{"count": 1, "total_records": 3, "skip_token": null, "data": [
+  {"id": "/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/rg-demo-prod", "name": "rg-demo-prod", "subscriptionId": "22222222-2222-2222-2222-222222222222", "location": "eastus2", "tags": {}, "managedBy": null}
+]}

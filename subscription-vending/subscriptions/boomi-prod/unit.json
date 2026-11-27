@@ -1,0 +1,13 @@
+{
+  "$schema": "../../../ci/units/unit.schema.json",
+  "location": "eastus",
+  "mode": "adoption",
+  "name": "boomi-prod-subscription",
+  "scope": "subscription",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "4b0c63e7-71c0-469b-852c-6785c5c7b31e"
+}

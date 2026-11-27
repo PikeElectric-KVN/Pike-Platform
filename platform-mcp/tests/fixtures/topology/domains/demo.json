@@ -1,0 +1,62 @@
+{
+  "$schema": "./domain.schema.json",
+  "domain": "demo",
+  "githubOrg": "PikeElectric",
+  "githubOrgId": "1",
+  "onboarding": {
+    "deployPrincipalId": "11111111-1111-1111-1111-111111111111",
+    "planPrincipalId": "22222222-2222-2222-2222-222222222222",
+    "grantorRoleGuid": "33333333-3333-3333-3333-333333333333",
+    "whatIfOperatorRoleGuid": "44444444-4444-4444-4444-444444444444"
+  },
+  "bands": {
+    "nonprod": {
+      "subscriptionId": "00000000-0000-0000-0000-00000000000a",
+      "virtualNetworks": [
+        {
+          "name": "vnet-demo-nonprod",
+          "resourceGroupName": "rg-demo-shared"
+        }
+      ]
+    },
+    "prod": {
+      "subscriptionId": "00000000-0000-0000-0000-00000000000b",
+      "resourceGroupName": "rg-demo-prod",
+      "logAnalyticsWorkspaceId": "/subscriptions/00000000-0000-0000-0000-00000000000b/resourceGroups/rg-demo-prod/providers/Microsoft.OperationalInsights/workspaces/log-demo-prod",
+      "virtualNetworks": [
+        {
+          "name": "vnet-demo-prod",
+          "resourceGroupName": "rg-demo-prod"
+        }
+      ]
+    }
+  },
+  "tiers": {
+    "dev": {
+      "stage": "nonprod",
+      "subscriptionId": "00000000-0000-0000-0000-00000000000a",
+      "dependsOn": [
+        "demo-nonprod-subscription",
+        "demo-nonprod-rg-demo-shared"
+      ],
+      "logAnalyticsWorkspaceId": "/subscriptions/00000000-0000-0000-0000-00000000000a/resourceGroups/rg-demo-dev/providers/Microsoft.OperationalInsights/workspaces/log-demo-dev",
+      "sharedAcrName": "crdemononprod",
+      "sharedAcrResourceGroupName": "rg-demo-shared",
+      "containerAppsEnvironmentName": "cae-demo-dev",
+      "containerAppsEnvironmentResourceGroupName": "rg-demo-dev",
+      "onboarding": {
+        "resourceGroupLocation": "eastus2",
+        "registryGrantorAssignmentName": "55555555-5555-5555-5555-555555555555",
+        "environmentGrantorAssignmentName": "66666666-6666-6666-6666-666666666666"
+      },
+      "postgres": {
+        "delegatedSubnetId": "/subscriptions/00000000-0000-0000-0000-00000000000a/resourceGroups/rg-demo-shared/providers/Microsoft.Network/virtualNetworks/vnet-demo-nonprod/subnets/snet-postgres-dev",
+        "privateDnsZoneId": "/subscriptions/00000000-0000-0000-0000-00000000000c/resourceGroups/rg-dns/providers/Microsoft.Network/privateDnsZones/privatelink.postgres.database.azure.com"
+      },
+      "serviceBus": {
+        "namespaceName": "sb-demo-dev",
+        "resourceGroupName": "rg-demo-messaging"
+      }
+    }
+  }
+}

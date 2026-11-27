@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "demo-chatbot",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": ["demo/chatbot/server.py"],
+      "port": 8787
+    },
+    {
+      "name": "ai-dev-factory-tracking-ui",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": ["ai-dev-factory/service/server.py"],
+      "port": 8090
+    }
+  ]
+}

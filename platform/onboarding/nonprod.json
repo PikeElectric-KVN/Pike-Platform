@@ -1,0 +1,30 @@
+{
+  "$schema": "./onboarding.schema.json",
+  "band": "nonprod",
+  "githubOrg": "PikeElectric",
+  "githubOrgId": "2332488",
+  "location": "eastus2",
+  "onboardIdentity": {
+    "subscriptionId": "03614ca2-2e7d-4eb7-b2ec-293e243f9dc3",
+    "resourceGroupName": "rg-pike-dev-sandbox",
+    "name": "id-iac-onboard-nonprod-dev-eastus2-001"
+  },
+  "deployPrincipalId": "ad0f642c-9314-4de3-a409-c43085552016",
+  "planPrincipalId": "90656269-0397-4a88-96a2-84d8db15fe8c",
+  "roles": {
+    "creator": "df859566-852b-5783-911a-d531c68c10c5",
+    "onboardingGrantor": "e5a21f7f-07ac-5739-a7fb-8d1e2f1c37cf",
+    "deployGrantor": "1511c028-8911-562d-b6cd-cf3249619afe",
+    "whatIfOperator": "bd618c3b-cec0-59dc-949d-0f4f5eb32452",
+    "networkJoiner": "c633f96c-2bfc-5e9d-b624-624da7fa3026",
+    "deploymentRecords": "8d34d6d8-46d2-5144-b576-37e7194756e3",
+    "blobContainers": "cbc35794-581f-5391-9f5d-7a1341b5c1e8"
+  },
+  "alert": {
+    "actionGroupId": "/subscriptions/C034023E-30F9-4CC2-BB48-3E2DD650E85F/resourceGroups/rg-monitoring/providers/microsoft.insights/actionGroups/ag-email",
+    "costCenter": "eng-platform",
+    "owner": "team-platform",
+    "applicationName": "pike-platform-ci"
+  },
+  "secretsOfficersOwnerIds": ["7174c869-9650-47a4-a605-c16d9c76db72"]
+}

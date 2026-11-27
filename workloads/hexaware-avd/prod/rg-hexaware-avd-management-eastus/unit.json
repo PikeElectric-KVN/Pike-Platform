@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "hexaware-avd-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "hexaware-avd-prod-rg-hexaware-avd-management-eastus",
+  "resourceGroup": "rg-hexaware-avd-management-eastus",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "9e9fee84-0d2e-418e-b70d-44b491a4ee7b"
+}

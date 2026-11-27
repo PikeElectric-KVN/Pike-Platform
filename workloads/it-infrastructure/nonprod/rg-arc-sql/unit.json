@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "it-infrastructure-nonprod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "it-infrastructure-nonprod-rg-arc-sql",
+  "resourceGroup": "rg-arc-sql",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "nonprod",
+  "subscriptionId": "a3622407-6bc6-44ec-a6b1-5f6dc1100f03"
+}

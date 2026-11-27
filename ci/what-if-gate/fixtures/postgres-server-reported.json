@@ -1,0 +1,14 @@
+{
+  "_fixture_note": "Shape of the real rg-mdm-dev what-if of 2026-10-31 (#273) after codifying storage, authConfig.tenantId and database defaults: dataEncryption and replica are the server-reported removals left. storage.autoGrow is included as a real removal that the Postgres noise entries must NOT suppress.",
+  "status": "Succeeded",
+  "error": null,
+  "changes": [
+    {"resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-fixture/providers/Microsoft.DBforPostgreSQL/flexibleServers/psql-fixture", "changeType": "Modify", "before": {}, "after": {}, "delta": [
+      {"path": "properties.dataEncryption", "propertyChangeType": "Delete", "before": {"type": "SystemManaged"}, "after": null, "children": null},
+      {"path": "properties.replica", "propertyChangeType": "Delete", "before": {"role": "Primary", "capacity": 5}, "after": null, "children": null}
+    ], "unsupportedReason": null},
+    {"resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-fixture/providers/Microsoft.DBforPostgreSQL/flexibleServers/psql-fixture-2", "changeType": "Modify", "before": {}, "after": {}, "delta": [
+      {"path": "properties.storage.autoGrow", "propertyChangeType": "Delete", "before": "Disabled", "after": null, "children": null}
+    ], "unsupportedReason": null}
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "microsoft-azure-enterprise-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "microsoft-azure-enterprise-prod-zerto-f819f5ad-1e0e-417d-9159-f2361b9f446brg",
+  "resourceGroup": "Zerto_f819f5ad-1e0e-417d-9159-f2361b9f446bRG",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "b0581a21-6e46-4017-b0f1-3530d11b35b3"
+}

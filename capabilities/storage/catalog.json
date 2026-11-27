@@ -1,0 +1,75 @@
+{
+  "$schema": "../capability.schema.json",
+  "$comment": "modules/app-storage reads this file with loadJsonContent, so a profile's settings live here once. The account is cloud-team owned: one per domain and tier (decided 2026-11-03), built with modules/app-storage in a domain unit, and named per tier as storage in domains/<domain>.json. A request's storage section (plan S-3, G1) adds its containers and container-scoped grants from the request's own unit, through modules/storage-account/containers.bicep scoped to the account's resource group. Blob only: file shares, queues, tables, SFTP, public containers, SAS and cross-domain access are escalations (docs/capability-intake.md), not options. Removing a container or an access from a request detaches it: it and its data and role assignment stay in Azure until the cloud team removes them (GAPS).",
+  "capability": "storage",
+  "status": "supported",
+  "statusNote": "Requests can name blob containers (the storage section). Field Services' non-prod tiers are storage-ready since 2026-11-11 (plan S-1: accounts stfieldsvc{dev,qa,uat}eastus2001 in rg-fieldservices-shared, private endpoints in snet-pe-nonprod, the blob zone link; applied and checked). Other domains need the same cloud-team setup first, and existing storage (MDM non-prod) is changed in its domain unit by the cloud team.",
+  "description": "Blob containers in the domain's storage account for its tier, each granted to a component's identity, read or readwrite, on that container only.",
+  "module": "modules/app-storage",
+  "aliases": ["storage", "storage-account", "blob", "blob-storage"],
+  "requestSection": "storage",
+  "sharedIn": "storage",
+  "access": {
+    "read": {
+      "role": "Storage Blob Data Reader",
+      "roleDefinitionId": "2a2b9908-6ea1-4ae2-8e65-a410df84e7d1",
+      "description": "List and read blobs in the container."
+    },
+    "readwrite": {
+      "role": "Storage Blob Data Contributor",
+      "roleDefinitionId": "ba92f5b4-2d11-453d-a403-e96b0029c9fe",
+      "description": "Read, write and delete blobs in the container."
+    }
+  },
+  "nonprod": { "default": "nonprod-standard", "fallbacks": [] },
+  "prod": { "default": "prod-standard" },
+  "profiles": {
+    "nonprod-standard": {
+      "stage": "nonprod",
+      "resilience": "none",
+      "rtoMinutes": null,
+      "rpoMinutes": null,
+      "description": "Zone-redundant (PSRule fails LRS for an account holding data). A week of soft delete. Blob writes and deletes are logged (every profile); reads aren't.",
+      "settings": {
+        "skuName": "Standard_ZRS",
+        "blobSoftDeleteRetentionDays": 7,
+        "containerSoftDeleteRetentionDays": 7,
+        "versioning": false,
+        "blobReadLogs": false
+      }
+    },
+    "prod-standard": {
+      "stage": "prod",
+      "resilience": "zonal",
+      "rtoMinutes": 60,
+      "rpoMinutes": 15,
+      "description": "Geo-zone-redundant, blob versioning, 30 days of soft delete. Proposed default, pending Joel's decision (2026-11-03): ZRS by request if geo-redundancy isn't needed. Also logs blob reads, not only writes and deletes: proposed, pending Joel's decision (2026-11-03).",
+      "settings": {
+        "skuName": "Standard_GZRS",
+        "blobSoftDeleteRetentionDays": 30,
+        "containerSoftDeleteRetentionDays": 30,
+        "versioning": true,
+        "blobReadLogs": true
+      }
+    }
+  },
+  "creationOnly": {},
+  "retention": {
+    "$comment": "Lifecycle (managementPolicies) profiles, plan C1 (Container-Apps-Implementation-Strategy.md §3.7). modules/app-storage turns the one its caller names into one account-wide rule (modules/storage-account/lifecycle.bicep); an account that names none gets no lifecycle policy, so every existing account is unchanged. Ages count from a blob's last modification; previous versions and snapshots are deleted at the same age, so versioning can't keep a deleted payload alive. No archive tier: Azure offers it only on LRS, GRS and RA-GRS accounts, and every profile above is ZRS or GZRS. No immutability (WORM): the strategy's 'regulated' profile is left out until Security and the audit owner decide D-RET, because a WORM window blocks deleting personal data (Joel, 2026-11-16).",
+    "default": "standard",
+    "forced": { "dev": "short", "qa": "short" },
+    "profiles": {
+      "short": {
+        "description": "Cool after 7 days, deleted after 30. Dev and qa always get it (forced), whatever the caller names; also for chatty payloads nobody reads after a month.",
+        "coolAfterDays": 7,
+        "deleteAfterDays": 30
+      },
+      "standard": {
+        "description": "Cool after 7 days, cold after 90, deleted after 365. The default outside dev and qa. Each blob stays at least 30 days in cool and 90 in cold (their minimums), so tiering incurs no early-deletion charge.",
+        "coolAfterDays": 7,
+        "coldAfterDays": 90,
+        "deleteAfterDays": 365
+      }
+    }
+  }
+}

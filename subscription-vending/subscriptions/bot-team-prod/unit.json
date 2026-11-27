@@ -1,0 +1,13 @@
+{
+  "$schema": "../../../ci/units/unit.schema.json",
+  "location": "eastus",
+  "mode": "adoption",
+  "name": "bot-team-prod-subscription",
+  "scope": "subscription",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "b8e6a398-8a21-45ae-9737-bb7754600385"
+}

@@ -1,0 +1,13 @@
+{
+  "$schema": "../../../ci/units/unit.schema.json",
+  "location": "eastus",
+  "mode": "adoption",
+  "name": "units-billing-nonprod-subscription",
+  "scope": "subscription",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "nonprod",
+  "subscriptionId": "7641bcfa-bd27-4b91-a6d5-68df2afc87d0"
+}

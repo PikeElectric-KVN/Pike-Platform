@@ -1,0 +1,92 @@
+name: alert-fire-test
+
+# Proves an alert against a real fault (AGENTS.md §4; Joel, 2026-11-08):
+# raises one fault in a dev tier, checks the alert fired and reached its
+# action group, cleans the fault up, and writes the evidence (alert ID, fired
+# time, action group execution) to the job summary. Scenarios are in
+# ci/alert-fire-test/scenarios.json; the runner is ci/alert-fire-test/run.sh.
+#
+# Identity: the tier's modules/alert-fire-test-identity UAMI, which trusts
+# the alert-fire-test GitHub environment only. That environment runs from
+# main only and needs a reviewer's approval, so every fault is approved by a
+# person. Its client ID is the environment variable the scenario names.
+#
+# Manual only: a fault test is a write to a live (dev) system.
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: "Scenario from ci/alert-fire-test/scenarios.json"
+        required: true
+        type: choice
+        options:
+          - mdm-dev-deadletter
+          - mdm-dev-job-failure
+      cleanup-message-id:
+        description: "Only purge this message from the scenario's dead-letter queue (after a run timed out). Empty: run the test."
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: alert-fire-test-${{ inputs.scenario }}
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      subscription-id: ${{ steps.scenario.outputs.subscription-id }}
+      client-id-variable: ${{ steps.scenario.outputs.client-id-variable }}
+    steps:
+      - name: Refuse anything but main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::alert-fire-test only runs from main (got ${{ github.ref }})"
+          exit 1
+      - uses: actions/checkout@v7
+      - name: Read the scenario
+        id: scenario
+        env:
+          SCENARIO: ${{ inputs.scenario }}
+        run: |
+          s=$(jq -e --arg n "$SCENARIO" '.scenarios[] | select(.name == $n)' ci/alert-fire-test/scenarios.json)
+          [ "$(jq -r .tier <<<"$s")" = "dev" ] || { echo "::error::$SCENARIO is not a dev tier"; exit 1; }
+          echo "subscription-id=$(jq -r .subscriptionId <<<"$s")" >> "$GITHUB_OUTPUT"
+          echo "client-id-variable=$(jq -r .clientIdVariable <<<"$s")" >> "$GITHUB_OUTPUT"
+
+  fire:
+    needs: resolve
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # modules/alert-fire-test-identity trusts this environment only.
+    environment: alert-fire-test
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Azure login (OIDC, the tier's alert-fire-test identity)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars[needs.resolve.outputs.client-id-variable] }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ needs.resolve.outputs.subscription-id }}
+
+      - name: Raise the fault, check the alert, clean up
+        env:
+          SCENARIO: ${{ inputs.scenario }}
+          CLEANUP_MESSAGE_ID: ${{ inputs.cleanup-message-id }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          if [ -n "$CLEANUP_MESSAGE_ID" ]; then
+            bash ci/alert-fire-test/run.sh --scenario "$SCENARIO" --cleanup-only "$CLEANUP_MESSAGE_ID"
+          else
+            bash ci/alert-fire-test/run.sh --scenario "$SCENARIO" --run-id "$RUN_ID"
+          fi

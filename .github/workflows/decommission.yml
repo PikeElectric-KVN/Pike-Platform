@@ -1,0 +1,182 @@
+name: decommission
+
+# Removes one app unit's resource group (ADR-0009 §3, issue #536). See
+# golden-paths/decommission/README.md.
+#
+#   plan     read-only report, as the plan identity: what would be deleted,
+#            what Azure keeps, and why it would be refused. Always safe.
+#   destroy  plan again, then golden-paths/decommission/teardown.sh destroy
+#            with confirm = "destroy-<resource-group>", as the deploy
+#            identity of the stage (Contributor on its granted app groups).
+#
+# Prod: the prod environment admits only prod/* tags and needs Joel's
+# approval (ADR-0009 decision 1, 2026-11-23). Dispatch a prod teardown at a
+# prod tag (gh workflow run decommission.yml --ref prod/<tag>), so the unit
+# check reads a release that has already dropped the unit.
+#
+# Never cancels a subscription (needs Owner; stays a named human step,
+# ADR-0009 §3a) and never removes a lock or purges a vault.
+
+on:
+  workflow_dispatch:
+    inputs:
+      subscription_id:
+        description: "Subscription ID of the resource group"
+        required: true
+        type: string
+      resource_group:
+        description: "Resource group to remove (its unit must already be removed from the repo)"
+        required: true
+        type: string
+      stage:
+        description: "nonprod, or prod (dispatch at a prod/* tag; needs approval)"
+        required: true
+        type: choice
+        options: ["nonprod", "prod"]
+        default: nonprod
+      action:
+        description: "plan (read-only) or destroy"
+        required: true
+        type: choice
+        options: ["plan", "destroy"]
+        default: plan
+      confirm:
+        description: "destroy only: exactly destroy-<resource-group>"
+        required: false
+        type: string
+        default: ""
+      reason:
+        description: "Why it is being removed (kept in the audit issue)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  # One teardown per resource group at a time; a second one waits.
+  group: decommission-${{ inputs.subscription_id }}-${{ inputs.resource_group }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: decommission plan
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    environment: plan
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      result: ${{ steps.plan.outputs.result }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Azure login (OIDC, plan identity)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_PLAN_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ inputs.subscription_id }}
+      - name: Plan
+        id: plan
+        env:
+          SUB: ${{ inputs.subscription_id }}
+          RG: ${{ inputs.resource_group }}
+          STAGE: ${{ inputs.stage }}
+          ACTION: ${{ inputs.action }}
+          REASON: ${{ inputs.reason }}
+        run: |
+          set +e
+          bash golden-paths/decommission/teardown.sh plan "$SUB" "$RG" "$STAGE" > plan.json
+          code=$?
+          set -e
+          result=$(jq -r '.result // "FAILED"' plan.json 2>/dev/null || echo FAILED)
+          echo "result=$result" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Decommission $ACTION: $result"
+            echo "- Resource group: \`$RG\` in \`$SUB\` ($STAGE)"
+            echo "- Reason: $REASON"
+            echo '```json'
+            jq . plan.json
+            echo '```'
+            if [ "$ACTION" = "plan" ] && [ "$result" = "PLAN" ]; then
+              echo "Nothing was changed. To remove it, run again with action destroy and confirm \`destroy-$RG\`."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          [ "$code" -eq 0 ] || exit "$code"
+
+  destroy:
+    name: decommission destroy
+    needs: plan
+    if: inputs.action == 'destroy' && needs.plan.outputs.result == 'PLAN'
+    timeout-minutes: 60
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.stage == 'prod' && 'prod' || 'nonprod' }}
+    permissions:
+      contents: read
+      id-token: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Azure login (OIDC, the stage's deploy identity)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ inputs.stage == 'prod' && vars.AZURE_DEPLOY_PROD_CLIENT_ID || vars.AZURE_DEPLOY_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ inputs.subscription_id }}
+      - name: Destroy
+        id: destroy
+        env:
+          SUB: ${{ inputs.subscription_id }}
+          RG: ${{ inputs.resource_group }}
+          STAGE: ${{ inputs.stage }}
+          CONFIRM: ${{ inputs.confirm }}
+          REASON: ${{ inputs.reason }}
+        run: |
+          set +e
+          bash golden-paths/decommission/teardown.sh destroy "$SUB" "$RG" "$STAGE" "$CONFIRM" > destroy.json
+          code=$?
+          set -e
+          result=$(jq -r '.result // "FAILED"' destroy.json 2>/dev/null || echo FAILED)
+          echo "result=$result" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Decommission destroy: $result"
+            echo "- Resource group: \`$RG\` in \`$SUB\` ($STAGE)"
+            echo "- Reason: $REASON"
+            echo '```json'
+            jq . destroy.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          [ "$code" -eq 0 ] || exit "$code"
+      - name: File the audit record
+        if: ${{ always() && steps.destroy.outputs.result != '' && steps.destroy.outputs.result != 'REFUSED' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUB: ${{ inputs.subscription_id }}
+          RG: ${{ inputs.resource_group }}
+          STAGE: ${{ inputs.stage }}
+          REASON: ${{ inputs.reason }}
+          RESULT: ${{ steps.destroy.outputs.result }}
+          ACTOR: ${{ github.actor }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh label create decommission --color B60205 --force \
+            --description "A resource group removed by the decommission workflow (ADR-0009)" >/dev/null
+          {
+            echo "Removed by the decommission workflow (ADR-0009)."
+            echo
+            echo "- **Result:** $RESULT"
+            echo "- **Resource group:** \`$RG\` in \`$SUB\` ($STAGE)"
+            echo "- **Run by:** $ACTOR on $(date -u +%Y-%m-%d)"
+            echo "- **Reason:** $REASON"
+            echo "- **Run:** $RUN_URL"
+            echo
+            echo '```json'
+            jq . destroy.json
+            echo '```'
+          } > body.md
+          gh issue create --title "Decommissioned $RG ($RESULT)" --body-file body.md --label decommission

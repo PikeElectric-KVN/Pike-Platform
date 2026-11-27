@@ -1,0 +1,78 @@
+name: check-base-image-freshness
+
+# Weekly check for a newly released version of any of the 3 stacks
+# golden-paths/containerize-service/base-images.md curates (newer than
+# the Latest one it approves)
+# (docs/dependency-version-policy.md). Informational only: opens or
+# updates a single tracking issue, never a PR and never fails this or
+# any other workflow -- a major bump is a deliberate AGENTS.md §5
+# decision (dual-version test, deprecation notice for the one being
+# dropped), not something a bot should propose unreviewed.
+#
+# Patch-level currency needs no equivalent check: every tag this
+# platform pins is itself a floating major-level alias by MCR's own
+# convention for these repos (confirmed directly, not assumed — see
+# check-base-image-majors.py's own docstring), so there's no separate
+# patch tag to detect drift against; Trivy in CI (S5.3) already catches
+# a new CVE in whatever patch a pinned tag currently resolves to.
+
+on:
+  schedule:
+    - cron: "0 13 * * 1" # Monday 13:00 UTC
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check for a newer released version
+        id: check
+        run: |
+          OUTPUT=$(python3 golden-paths/containerize-service/check-base-image-majors.py)
+          echo "$OUTPUT"
+          {
+            echo "result<<EOF"
+            echo "$OUTPUT"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Open or update tracking issue
+        if: contains(steps.check.outputs.result, 'NEW_MAJOR')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ steps.check.outputs.result }}
+        run: |
+          TITLE="Base image major version(s) available"
+          BODY=$(cat <<EOF
+          Automated check (\`check-base-image-freshness.yml\`) found a
+          released version newer than the Latest one
+          \`base-images.md\` currently approves:
+
+          \`\`\`
+          $RESULT
+          \`\`\`
+
+          Adopting one is a deliberate \`AGENTS.md\` §5 golden-path
+          version bump: it becomes Latest, the old Latest becomes
+          Recommended, and the old Recommended gets a 6-month deprecation
+          notice (unless upstream's own end-of-support date doesn't leave
+          room for one) — not something to merge automatically. See
+          \`docs/dependency-version-policy.md\`.
+
+          This issue is updated in place on each run, not re-created —
+          close it once addressed; it reopens automatically next time a
+          drift is found.
+          EOF
+          )
+          EXISTING=$(gh issue list --search "in:title \"$TITLE\"" --json number,state --jq '.[] | select(.state=="OPEN") | .number' | head -1)
+          if [ -n "$EXISTING" ]; then
+            gh issue edit "$EXISTING" --body "$BODY"
+          else
+            gh issue create --title "$TITLE" --body "$BODY"
+          fi

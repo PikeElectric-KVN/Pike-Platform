@@ -1,0 +1,13 @@
+{
+  "$schema": "../../../ci/units/unit.schema.json",
+  "location": "eastus",
+  "mode": "adoption",
+  "name": "nathan-cannon-sandbox-nonprod-subscription",
+  "scope": "subscription",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "nonprod",
+  "subscriptionId": "2b456635-429a-44af-9a5b-22912f404e38"
+}

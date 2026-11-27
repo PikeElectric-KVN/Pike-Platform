@@ -1,0 +1,7 @@
+{
+  "name": "hub-prod-subscription",
+  "scope": "subscription",
+  "subscriptionId": "00000000-0000-0000-0000-00000000000c",
+  "mode": "adoption",
+  "stage": "prod"
+}

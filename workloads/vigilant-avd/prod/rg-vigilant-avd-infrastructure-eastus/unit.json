@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "vigilant-avd-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "vigilant-avd-prod-rg-vigilant-avd-infrastructure-eastus",
+  "resourceGroup": "rg-vigilant-avd-infrastructure-eastus",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "0ba0a302-a202-40f5-99d6-88c944033141"
+}

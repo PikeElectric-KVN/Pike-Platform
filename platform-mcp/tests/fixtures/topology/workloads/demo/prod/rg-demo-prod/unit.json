@@ -1,0 +1,8 @@
+{
+  "name": "demo-prod-rg-demo-prod",
+  "scope": "resourceGroup",
+  "subscriptionId": "00000000-0000-0000-0000-00000000000b",
+  "mode": "adoption",
+  "stage": "prod",
+  "resourceGroup": "rg-demo-prod"
+}

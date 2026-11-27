@@ -1,0 +1,12 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "description": "Archive the workload's message payloads (capabilities/payload-archive): a blob container named after the workload in the domain's archive account for each environment, which every component of the request reads and writes (Storage Blob Data Contributor on that container only). Store payloads at yyyy/mm/dd/<correlationId>/<step>.json and log the blob URI, not the payload. Blobs move to cool, then cold, and are deleted by age; the account's lifecycle policy does it, not the app. No SKU, network, key, SAS or immutability settings: the platform supplies them. Removing the section later only stops managing the container: it stays in Azure, and its blobs until the lifecycle deletes them.",
+  "properties": {
+    "retention": {
+      "enum": ["short", "standard"],
+      "default": "standard",
+      "description": "How long payloads are kept (capabilities/storage retention.profiles): short (cool after 7 days, deleted after 30) or standard (cool after 7, cold after 90, deleted after 365; the default). Dev and qa are always short. In uat and prod it must be what the tier's archive account keeps: one account per domain tier has one lifecycle, so a different retention is refused, not applied (ask the cloud team, docs/capability-intake.md). No immutable (WORM) option until D-RET is decided."
+    }
+  }
+}

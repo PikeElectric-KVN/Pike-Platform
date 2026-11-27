@@ -1,0 +1,17 @@
+{
+  "_fixture_note": "Value-matched noise. kv-default: networkAcls stated as Allow with no rules against a live null (the RP doesn't store it) plus the write-only createMode 'default'. kv-deny: the same property set to Deny, a real change. kv-recover: createMode 'recover', a real change.",
+  "status": "Succeeded",
+  "error": null,
+  "changes": [
+    {"resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-fixture/providers/Microsoft.KeyVault/vaults/kv-default", "changeType": "Modify", "before": {}, "after": {}, "delta": [
+      {"path": "properties.networkAcls", "propertyChangeType": "Create", "before": null, "after": {"bypass": "AzureServices", "defaultAction": "Allow"}, "children": null},
+      {"path": "properties.createMode", "propertyChangeType": "Create", "before": null, "after": "default", "children": null}
+    ], "unsupportedReason": null},
+    {"resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-fixture/providers/Microsoft.KeyVault/vaults/kv-deny", "changeType": "Modify", "before": {}, "after": {}, "delta": [
+      {"path": "properties.networkAcls", "propertyChangeType": "Create", "before": null, "after": {"bypass": "AzureServices", "defaultAction": "Deny"}, "children": null}
+    ], "unsupportedReason": null},
+    {"resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-fixture/providers/Microsoft.KeyVault/vaults/kv-recover", "changeType": "Modify", "before": {}, "after": {}, "delta": [
+      {"path": "properties.createMode", "propertyChangeType": "Create", "before": null, "after": "recover", "children": null}
+    ], "unsupportedReason": null}
+  ]
+}

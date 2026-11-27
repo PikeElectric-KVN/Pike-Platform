@@ -1,0 +1,20 @@
+{
+  "_note": "ADR-0011 merge policy: which GitHub team owns which domain under workloads/. A domain is evaluated only when enabled is true, and that is set only once ADR-0011 section 7's preconditions are met for it. protectedResourceGroups are the domain's shared network and environment RGs, which stay cloud-team (ADR-0011 section 2). onboardingApprovers is the team whose one approval a non-prod request PR needs when the engine renders onboarding (the resource group and the pipeline's grant) for a new unit (decision D1, 2026-11-06).",
+  "onboardingApprovers": "cloud-engineers",
+  "domains": {
+    "field-services": {
+      "enabled": false,
+      "developers": "field-services-developers",
+      "leads": "field-services-leads",
+      "protectedResourceGroups": [
+        "rg-fieldservices-shared",
+        "rg-fieldservices-dev",
+        "rg-fieldservices-qa",
+        "rg-fieldservices-uat",
+        "rg-fieldservices-shared-prod",
+        "rg-fieldservices-platform-prod",
+        "rg-fieldservices-prod"
+      ]
+    }
+  }
+}

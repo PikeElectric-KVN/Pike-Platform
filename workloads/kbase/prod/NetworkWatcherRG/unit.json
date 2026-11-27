@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "kbase-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "kbase-prod-networkwatcherrg",
+  "resourceGroup": "NetworkWatcherRG",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "8c69e00c-4740-43c1-9e42-a8f10d8802b3"
+}

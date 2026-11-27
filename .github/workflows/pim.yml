@@ -1,0 +1,121 @@
+name: pim
+
+# Applies ci/pim/*.json access files with ci/pim/reconcile.py: PIM
+# eligibility for groups on Azure roles, and each role's activation policy
+# (decided by Joel 2026-11-20: ARM PIM on roles, permanent eligibility with
+# group-membership review, Joel approves prod activations for now).
+#
+# Not Bicep, because both pieces can't be: Azure rejects a second PUT of an
+# eligibility request name (so an eligibility in a unit breaks every
+# redeploy), and roleManagementPolicies can't be deployed at all. Both
+# confirmed live 2026-11-20. The reconciler reads live state and sends only
+# what's missing; it never removes an eligibility (drift is reported, then
+# codified or removed by hand).
+#
+# pull_request: unit tests, file validation, and a READ-ONLY plan under the
+#   PR plan identity (Reader + What-If Operator; Reader covers PIM reads).
+#   The plan runs the PR's own code with a read-only token, same as
+#   iac-ci's what-if.
+# push to main: apply under id-iac-pim, through the `pim` environment
+#   (main only, approval required). The identity trusts only that
+#   environment, so GitHub enforces both before Azure issues a token.
+#
+# OFF until the identity exists: apply skips with a notice while the `pim`
+# environment's AZURE_PIM_CLIENT_ID is unset (runbook "PIM identity").
+
+on:
+  pull_request:
+    paths:
+      - "ci/pim/**"
+      - ".github/workflows/pim.yml"
+  push:
+    branches: [main]
+    paths:
+      - "ci/pim/*.json"
+      - "ci/pim/reconcile.py"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  # Never two applies at once, and never cancel one partway through.
+  group: pim-${{ github.event_name == 'pull_request' && github.head_ref || 'apply' }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Unit tests
+        run: python3 -m unittest ci/pim/test_reconcile.py -v
+      - name: Validate access files
+        run: python3 ci/pim/reconcile.py validate
+
+  plan:
+    if: github.event_name == 'pull_request'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Any access files?
+        id: files
+        run: |
+          if ls ci/pim/*.json >/dev/null 2>&1; then echo "any=true" >> "$GITHUB_OUTPUT"; else echo "No access files yet; nothing to plan." >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Azure login (OIDC, read-only plan identity)
+        if: steps.files.outputs.any == 'true'
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - name: Plan
+        if: steps.files.outputs.any == 'true'
+        run: |
+          {
+            echo '### PIM plan (read-only)'
+            echo '```'
+            python3 ci/pim/reconcile.py plan
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  apply:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: pim
+    steps:
+      - uses: actions/checkout@v7
+      - name: Identity bootstrapped?
+        id: ready
+        run: |
+          if [ -z "${{ vars.AZURE_PIM_CLIENT_ID }}" ]; then
+            echo "::notice::AZURE_PIM_CLIENT_ID is not set on the pim environment; skipping apply (runbook: PIM identity)."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Azure login (OIDC, id-iac-pim)
+        if: steps.ready.outputs.ready == 'true'
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_PIM_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - name: Validate
+        if: steps.ready.outputs.ready == 'true'
+        run: python3 ci/pim/reconcile.py validate
+      - name: Apply
+        if: steps.ready.outputs.ready == 'true'
+        run: |
+          {
+            echo '### PIM apply'
+            echo '```'
+            python3 ci/pim/reconcile.py apply --commit "${GITHUB_SHA::12}"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"

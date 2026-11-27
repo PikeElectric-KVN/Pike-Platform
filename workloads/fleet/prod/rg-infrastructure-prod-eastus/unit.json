@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "fleet-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "fleet-prod-rg-infrastructure-prod-eastus",
+  "resourceGroup": "rg-infrastructure-prod-eastus",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "2054e7c9-f8c5-4ea8-944b-fb5498c3aff1"
+}

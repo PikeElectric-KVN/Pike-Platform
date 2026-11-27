@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "identity-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "identity-prod-rg-domaincontrollers-eus",
+  "resourceGroup": "rg-domaincontrollers-eus",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "3b8c423e-b7fe-411a-8b1b-99bb3275219b"
+}

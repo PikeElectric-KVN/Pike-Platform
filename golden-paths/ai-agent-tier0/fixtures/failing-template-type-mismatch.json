@@ -1,0 +1,13 @@
+{
+  "_fixture_note": "Real Bicep compiler error reproduced fresh 2026-09-21 (BACKLOG.md E11/S11.2) against the actual, real modules/postgresql-flexible-server/main.bicep -- a temporary params file was added inside the module directory (so Bicep's required-relative-path 'using' statement resolved) with passwordAuthEnabled set to the string 'true' instead of a real bool, then `az bicep build-params` was run locally. No Azure calls needed; the temp file was deleted immediately after. This is the same real bug class E17 hit: golden-paths/database-request/resolve-request.sh originally emitted passwordAuth as a string, but the module's real parameter is passwordAuthEnabled (bool) -- caught only because a live what-if run combined the two for real. This fixture reproduces the underlying type mismatch directly against the module, not the original resolve-request.sh integration path.",
+  "repro_param_line": "param passwordAuthEnabled = 'true'",
+  "error": {
+    "code": "BCP033",
+    "message": "Expected a value of type \"bool\" but the provided value is of type \"'true'\".",
+    "file": "repro-wrong-type.bicepparam",
+    "line": 16,
+    "column": 29,
+    "docsUrl": "https://aka.ms/bicep/core-diagnostics#BCP033"
+  },
+  "the_real_fix": "Whatever produces this module's parameters must emit a genuine bool, not a string -- e.g. resolve-request.sh's real fix (E17) was to stop emitting the JSON string \"passwordAuth\": \"true\" and instead emit the module's actual parameter name and type, \"passwordAuthEnabled\": true."
+}

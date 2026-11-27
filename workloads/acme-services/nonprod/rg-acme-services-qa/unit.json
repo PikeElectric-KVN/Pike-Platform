@@ -1,0 +1,11 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "name": "acme-services-nonprod-rg-acme-services-qa",
+  "scope": "resourceGroup",
+  "resourceGroup": "rg-acme-services-qa",
+  "status": "planned",
+  "mode": "managed",
+  "stage": "nonprod",
+  "stack": { "actionOnUnmanage": "detachAll", "denySettingsMode": "none" },
+  "dependsOn": ["acme-services-nonprod-rg-acme-services-shared"]
+}

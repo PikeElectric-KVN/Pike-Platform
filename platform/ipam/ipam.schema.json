@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "IP address register",
+  "description": "Every address block a unit's virtual network uses, per domain and band (new-domain plan A-1, docs/plans/new-domain-golden-path.md). Seeded only from what units under workloads/ declare: a VNet no unit declares isn't here, because tenant discovery is still pending. platform-mcp/tests/test_ipam.py checks it against the units: every declared VNet prefix is covered by a block registered to its unit, every block's unit still declares it, and no two blocks overlap when a chain of peerings declared in units connects their VNets (an unpeered lab VNet may reuse addresses; many adopted ones do). Cloud-team owned.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["pool", "blocks"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "pool": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["decision", "range", "onPremConfirmed", "blocks"],
+      "description": "Address space set aside for new domains' blocks (decision D1 in the plan's section 6, 2026-11-23). Each block is one domain band's VNet. A pool block is free while no registered block overlaps it, and taken once a domain's band VNet is registered as exactly that block. Never filled by inference from free-looking gaps in blocks: this register only knows what units declare.",
+      "properties": {
+        "decision": { "type": "string", "description": "Where the pool is decided, and its state." },
+        "range": { "$ref": "#/$defs/cidr", "description": "The whole pool. Every block is inside it." },
+        "onPremConfirmed": { "type": "boolean", "description": "True once the network team has confirmed on-prem doesn't use the range. Domain requests are refused while it's false." },
+        "note": { "type": "string" },
+        "blocks": { "type": "array", "items": { "$ref": "#/$defs/cidr" } }
+      }
+    },
+    "blocks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["cidr", "owner", "band", "unit", "virtualNetwork"],
+        "properties": {
+          "cidr": { "$ref": "#/$defs/cidr" },
+          "owner": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[a-z0-9-]+$",
+            "description": "The domain, for that domain's shared band VNet (ADR-0005), or \"existing\" for any other VNet: the hub, other domains' and adopted VNets, sandboxes."
+          },
+          "band": { "enum": ["nonprod", "prod"], "description": "The unit's stage." },
+          "unit": { "type": "string", "pattern": "^workloads/", "description": "The unit folder that declares the VNet." },
+          "virtualNetwork": { "type": "string", "minLength": 1, "description": "The VNet's name, as the unit declares it." },
+          "notes": { "type": "string" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "cidr": { "type": "string", "pattern": "^[0-9]{1,3}(\\.[0-9]{1,3}){3}/[0-9]{1,2}$" }
+  }
+}

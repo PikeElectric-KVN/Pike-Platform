@@ -1,0 +1,8 @@
+# Pike golden path: containerize-service / python (v2.1.0).
+# Direct dependencies, pinned exactly (docs/dependency-version-policy.md,
+# "Libraries in templates"). The Distro pins its own OpenTelemetry
+# packages to one compatible release line.
+azure-monitor-opentelemetry==1.8.11
+azure-identity==1.27.0
+fastapi==0.162.0
+uvicorn==0.54.0

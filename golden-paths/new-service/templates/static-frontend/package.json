@@ -1,0 +1,9 @@
+{
+  "name": "__APP_NAME__",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pike new-service golden path: static-frontend starter.",
+  "scripts": {
+    "build": "mkdir -p dist && cp -r src/* dist/"
+  }
+}

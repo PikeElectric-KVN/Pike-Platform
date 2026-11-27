@@ -1,0 +1,5 @@
+{
+  "entries": [
+    {"resourceType": "Microsoft.Network/virtualNetworks", "pathPattern": "^properties\\.privateEndpointVNetPolicies$", "reason": "Test-only entry: exercises suppression scoped to one resource type."}
+  ]
+}

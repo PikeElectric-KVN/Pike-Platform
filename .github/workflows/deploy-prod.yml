@@ -1,0 +1,402 @@
+name: deploy-prod
+
+# Plan PS-3 (docs/plans/prod-stage.md; Joel, 2026-11-11): prod deploys only
+# through the pipeline, and only from a git tag. Merging a prod unit to main
+# previews it and deploys nothing (deploy-units.yml skips the prod wave). A
+# prod deploy happens when someone pushes an annotated `prod/YYYY.MM.DD-N`
+# tag on a commit that's already on main:
+#
+#   guard           refuses a badly named tag, or one whose commit isn't on main
+#   plan            the prod units changed since the last deployed prod/ tag,
+#                   filtered to ci/units/granted-prod-units.txt, minus
+#                   ci/units/held-prod-units.txt (not prod-ready yet; taking a
+#                   unit off that list deploys it in the next release)
+#   whatif-recheck  the pre-deploy what-if gate on those units, as the
+#                   read-only id-iac-plan-main (ADR-0008 principle 3)
+#   deploy          in the `prod` environment (tags prod/* only, required
+#                   reviewer), as id-iac-deploy-workloads-prod
+#   summary         the tag, its message, the commit, the units and results
+#
+# Tag push only, no workflow_dispatch: what deploys to prod is a reviewed
+# commit on main named by a protected tag (.github/rulesets/tags-release-*.json),
+# never an ad hoc run with hand-picked inputs.
+
+on:
+  push:
+    tags: ['prod/*']
+
+permissions:
+  contents: read
+
+concurrency:
+  # One prod deploy at a time, in push order. Never cancel an in-flight
+  # run: a half-finished prod deploy is worse than a queued one.
+  group: deploy-prod
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.check.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Refuse a tag that isn't prod/YYYY.MM.DD-N on a commit already on main
+        id: check
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          # actions/checkout can rewrite an annotated tag as a lightweight
+          # one; fetch the tag object itself so its message is the real one.
+          git fetch --force origin "+refs/tags/${TAG}:refs/tags/${TAG}"
+          sha="$(bash ci/units/prod-release.sh --check-tag "$TAG" --main origin/main)"
+          if [ "$(git cat-file -t "refs/tags/${TAG}")" != "tag" ]; then
+            echo "::warning::$TAG is a lightweight tag. Use an annotated tag (git tag -a) whose message says what's going to prod."
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Tag $TAG -> $sha, on main."
+
+  plan:
+    runs-on: ubuntu-latest
+    needs: guard
+    if: needs.guard.result == 'success'
+    permissions:
+      contents: read
+      deployments: read   # which earlier prod/ tags actually deployed
+    outputs:
+      deploy_count: ${{ steps.plan.outputs.deploy_count }}
+      previous: ${{ steps.previous.outputs.previous }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # every prod/ tag, and the history between them
+      - name: Find the last prod/ tag that deployed
+        id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          # The base is the last prod/ tag whose deploy SUCCEEDED, not just
+          # the last tag: diffing from a tag whose deploy failed or was
+          # rejected would drop its changes from prod for good. A deployment
+          # that later went inactive (superseded by a newer one) still had a
+          # success status. If none is found, this is the first-ever release
+          # and every granted unit is planned; stacks are idempotent, so that
+          # fails safe.
+          gh api "repos/${{ github.repository }}/deployments?environment=prod&per_page=100" \
+            --jq '.[] | "\(.id)\t\(.ref)"' > deployments.tsv
+          : > deployed.txt
+          while IFS=$'\t' read -r id ref; do
+            if [ "$(gh api "repos/${{ github.repository }}/deployments/${id}/statuses?per_page=100" --jq 'any(.[]; .state == "success")')" = "true" ]; then
+              echo "$ref" >> deployed.txt
+            fi
+          done < deployments.tsv
+          PREVIOUS="$(bash ci/units/prod-release.sh --previous "$TAG" --deployed deployed.txt)"
+          echo "previous=$PREVIOUS" >> "$GITHUB_OUTPUT"
+          if [ -n "$PREVIOUS" ]; then
+            echo "Diffing $PREVIOUS...$TAG"
+            if ! git merge-base --is-ancestor "refs/tags/$PREVIOUS" HEAD; then
+              echo "::warning::$PREVIOUS isn't an ancestor of $TAG; the diff starts from their merge base."
+            fi
+          else
+            echo "No earlier prod/ tag has deployed: first-ever release, planning every unit on ci/units/granted-prod-units.txt."
+          fi
+      - name: Compute the units this release changes
+        env:
+          PREVIOUS: ${{ steps.previous.outputs.previous }}
+        run: |
+          set -euo pipefail
+          if [ -n "$PREVIOUS" ]; then
+            bash ci/units/prod-release.sh --affected --base "refs/tags/$PREVIOUS" --granted ci/units/granted-prod-units.txt --held ci/units/held-prod-units.txt > affected-units.json
+          else
+            bash ci/units/prod-release.sh --affected --granted ci/units/granted-prod-units.txt > affected-units.json
+          fi
+      - name: Build the prod release plan (prod wave, granted units only)
+        id: plan
+        run: |
+          set -euo pipefail
+          bash ci/units/deploy-plan.sh --units affected-units.json --units-out all-deploy-units.json > full-plan.json
+          bash ci/units/prod-release.sh --filter full-plan.json --units all-deploy-units.json \
+            --granted ci/units/granted-prod-units.txt --held ci/units/held-prod-units.txt \
+            --plan-out deploy-plan.json --units-out deploy-units.json --markdown "$GITHUB_STEP_SUMMARY"
+          echo "deploy_count=$(jq .deployCount deploy-plan.json)" >> "$GITHUB_OUTPUT"
+      - name: Upload plan
+        uses: actions/upload-artifact@v7
+        with:
+          name: prod-deploy-plan
+          path: |
+            affected-units.json
+            full-plan.json
+            deploy-plan.json
+            deploy-units.json
+
+  # The pre-deploy what-if re-check (ADR-0007 §5 step 4), the same gate as
+  # deploy-units', against the tagged commit, so a unit whose live state
+  # drifted since review stops here instead of deploying. Logs in as
+  # id-iac-plan-main (read-only), never the prod deploy identity. The `plan`
+  # environment must admit prod/* tags as well as main for this job to run.
+  whatif-recheck:
+    runs-on: ubuntu-latest
+    needs: [guard, plan]
+    if: >-
+      !cancelled() && needs.guard.result == 'success' && needs.plan.result == 'success'
+      && needs.plan.outputs.deploy_count != '0'
+    environment: plan
+    permissions:
+      id-token: write
+      contents: read
+      pull-requests: read   # to read the released PRs' what-if:allow-<rule> labels, below
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # the commits since the previous prod/ tag
+      - uses: actions/download-artifact@v8
+        with:
+          name: prod-deploy-plan
+      - name: Carry forward the released PRs' what-if:allow-<rule> overrides
+        id: overrides
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS: ${{ needs.plan.outputs.previous }}
+        run: |
+          set -euo pipefail
+          # Every override a reviewer approved on a PR this release ships
+          # (the commits since the previous deployed prod/ tag; on the first
+          # release, the commits that touched these units). Without them a
+          # finding already reviewed on its PR would block prod forever.
+          if [ -n "$PREVIOUS" ]; then
+            bash ci/units/prod-release.sh --commits --base "refs/tags/$PREVIOUS" --units deploy-units.json > commits.txt
+          else
+            bash ci/units/prod-release.sh --commits --units deploy-units.json > commits.txt
+          fi
+          : > prs.txt
+          while IFS= read -r sha; do
+            gh api "repos/${{ github.repository }}/commits/${sha}/pulls" --jq '.[].number' >> prs.txt
+          done < commits.txt
+          ALLOW=""
+          while IFS= read -r pr; do
+            labels=$(gh pr view "$pr" --repo "${{ github.repository }}" --json labels \
+              --jq '[.labels[].name | select(startswith("what-if:allow-")) | sub("^what-if:allow-";"")] | join(",")')
+            if [ -n "$labels" ]; then
+              echo "PR #$pr: $labels"
+              ALLOW="${ALLOW:+$ALLOW,}$labels"
+            fi
+          done < <(sort -un prs.txt)
+          ALLOW="$(tr ',' '\n' <<<"$ALLOW" | grep -v '^$' | sort -u | paste -sd, - || true)"
+          echo "Carrying forward: ${ALLOW:-<none>}"
+          echo "allow=$ALLOW" >> "$GITHUB_OUTPUT"
+      - name: Azure login (OIDC)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_PLAN_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true   # each unit names its own subscription
+      - name: Resource provider pre-flight
+        run: |
+          set +e
+          bash ci/units/provider-preflight.sh --units deploy-units.json --unreadable warn --markdown provider-preflight.md > /dev/null
+          rc=$?
+          set -e
+          cat provider-preflight.md >> "$GITHUB_STEP_SUMMARY"
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::Resource provider pre-flight failed (exit $rc). This prod deploy would NOT proceed."
+            exit 1
+          fi
+      - name: What-if gate on the units that would deploy
+        env:
+          CONCURRENCY: ${{ vars.WHATIF_GATE_CONCURRENCY || '8' }}
+          ALLOW: ${{ steps.overrides.outputs.allow }}
+        run: |
+          set +e
+          bash ci/what-if-gate/run-gate.sh --units deploy-units.json --allow "$ALLOW" --concurrency "$CONCURRENCY" --markdown recheck.md
+          rc=$?
+          set -e
+          cat recheck.md >> "$GITHUB_STEP_SUMMARY"
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::Pre-deploy what-if re-check blocked (exit $rc). This prod deploy would NOT proceed."
+            exit 1
+          fi
+
+  # Logs in as id-iac-deploy-workloads-prod (ADR-0008; trust
+  # environment:prod, Contributor only on each granted prod resource group)
+  # and runs the plan's `az stack group create` commands, prod wave only,
+  # units on ci/units/granted-prod-units.txt only. The `prod` environment
+  # admits prod/* tags only and waits for its required reviewer (D3).
+  deploy:
+    runs-on: ubuntu-latest
+    # Backstop behind the per-unit UNIT_TIMEOUT_MINUTES below (as deploy-units).
+    timeout-minutes: 120
+    needs: [guard, plan, whatif-recheck]
+    # !cancelled() and explicit results, never the implicit success(): a
+    # skipped ancestor makes success() false and silently skips the deploy
+    # (#398, found 2026-11-10 in deploy-units).
+    if: >-
+      !cancelled() && needs.guard.result == 'success' && needs.plan.result == 'success'
+      && needs.whatif-recheck.result == 'success' && needs.plan.outputs.deploy_count != '0'
+    environment: prod
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: prod-deploy-plan
+      - name: Azure login (OIDC)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_DEPLOY_PROD_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true   # each unit names its own subscription
+      - name: Deploy the prod wave, filtered to granted units
+        env:
+          # One unit's `az stack group create`; anything past 45 minutes is
+          # stuck, not slow (deploy-units.yml, 2026-11-01).
+          UNIT_TIMEOUT_MINUTES: 45
+        run: |
+          set -euo pipefail
+          ALLOWLIST="ci/units/granted-prod-units.txt"
+          if [ ! -f "$ALLOWLIST" ]; then
+            echo "::warning::$ALLOWLIST doesn't exist yet: treating it as empty, so no prod unit deploys."
+            ALLOWLIST=/dev/null
+          fi
+
+          # Checked again here, not only in the plan: the deploy never
+          # trusts the artifact for what it may touch. Exact full-line match,
+          # so comments and blank lines never match a unit name.
+          is_granted() { grep -qxF "$1" "$ALLOWLIST"; }
+          # Held units (not prod-ready) never deploy, even if a plan lists
+          # them. Comments stripped first: the list explains each hold.
+          HOLDLIST="ci/units/held-prod-units.txt"
+          [ -f "$HOLDLIST" ] || HOLDLIST=/dev/null
+          is_held() { sed -e 's/#.*//' -e 's/[[:space:]]//g' "$HOLDLIST" | grep -qxF "$1"; }
+
+          echo "## Deploy (prod wave)" >> "$GITHUB_STEP_SUMMARY"
+          : > deploy-results.tsv
+
+          prod_wave="$(jq '.waves[] | select(.stage == "prod")' deploy-plan.json)"
+          if [ -z "$prod_wave" ]; then
+            echo "No granted prod units in this release." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # Cancels a stuck deployment left over from a previous run that was
+          # cancelled mid-flight (deploy-units.yml, 2026-10-02: cancelling the
+          # job leaves the Azure-side deployment running, and a retry blocks
+          # silently behind it). Any "Running" deployment found here is stale:
+          # this workflow's concurrency group allows one run at a time, each
+          # unit's create is synchronous, and deploy-units never deploys prod.
+          clear_stuck_deployment() {
+            local rg="$1" sub="$2"
+            local stuck
+            stuck=$(az deployment group list --resource-group "$rg" --subscription "$sub" \
+              --query "[?properties.provisioningState=='Running'].name" -o tsv 2>/dev/null || true)
+            for d in $stuck; do
+              echo "::warning::Clearing stale 'Running' deployment '$d' in $rg (left over from a cancelled prior run)"
+              az deployment group cancel --resource-group "$rg" --name "$d" --subscription "$sub" || true
+            done
+          }
+
+          fail=0
+          while IFS=$'\t' read -r name path resourceGroup subscriptionId command; do
+            if is_granted "$name" && ! is_held "$name"; then
+              clear_stuck_deployment "$resourceGroup" "$subscriptionId"
+              echo "### \`$path\` — deploying" >> "$GITHUB_STEP_SUMMARY"
+              echo "\`$command\`" >> "$GITHUB_STEP_SUMMARY"
+              echo "Running: $command"
+              rc=0
+              timeout --signal=TERM --kill-after=60 "${UNIT_TIMEOUT_MINUTES}m" bash -c "$command" || rc=$?
+              if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+                echo "::error::Deploy timed out after ${UNIT_TIMEOUT_MINUTES} minutes for $name ($path); cancelling its Azure deployment"
+                echo "**TIMED OUT** after ${UNIT_TIMEOUT_MINUTES} minutes" >> "$GITHUB_STEP_SUMMARY"
+                clear_stuck_deployment "$resourceGroup" "$subscriptionId"
+                printf '%s\t%s\n' "$path" "timed out" >> deploy-results.tsv
+                fail=1
+              elif [ "$rc" -ne 0 ]; then
+                echo "::error::Deploy failed for $name ($path)"
+                echo "**FAILED**" >> "$GITHUB_STEP_SUMMARY"
+                printf '%s\t%s\n' "$path" "failed" >> deploy-results.tsv
+                fail=1
+              else
+                printf '%s\t%s\n' "$path" "deployed" >> deploy-results.tsv
+                if [ -f "$path/jobs.json" ]; then
+                  # ADR-0013: the unit owns its jobs' triggers (as deploy-units.yml).
+                  if ! bash ci/units/job-triggers.sh --apply --unit "$path" --markdown "$GITHUB_STEP_SUMMARY" > /dev/null; then
+                    echo "::error::Applying the registered job triggers failed for $name ($path)"
+                    printf '%s\t%s\n' "$path" "job triggers failed" >> deploy-results.tsv
+                    fail=1
+                  fi
+                fi
+              fi
+            elif is_held "$name"; then
+              echo "### \`$path\` — held" >> "$GITHUB_STEP_SUMMARY"
+              echo "On ci/units/held-prod-units.txt: not deployed until it comes off the list." >> "$GITHUB_STEP_SUMMARY"
+              printf '%s\t%s\n' "$path" "skipped: held" >> deploy-results.tsv
+            else
+              echo "### \`$path\` — skipped" >> "$GITHUB_STEP_SUMMARY"
+              echo "Not on ci/units/granted-prod-units.txt — id-iac-deploy-workloads-prod has not been granted this RG yet." >> "$GITHUB_STEP_SUMMARY"
+              printf '%s\t%s\n' "$path" "skipped: not granted" >> deploy-results.tsv
+            fi
+          done < <(echo "$prod_wave" | jq -r '.units[] | [.name, .path, .resourceGroup, .subscriptionId, .command] | @tsv')
+
+          exit "$fail"
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: prod-deploy-results
+          path: deploy-results.tsv
+          if-no-files-found: ignore
+
+  summary:
+    runs-on: ubuntu-latest
+    needs: [guard, plan, whatif-recheck, deploy]
+    if: ${{ always() }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        continue-on-error: true   # absent when the guard or plan failed
+        with:
+          pattern: prod-deploy-*
+          merge-multiple: true
+      - name: Release summary
+        env:
+          TAG: ${{ github.ref_name }}
+          SHA: ${{ needs.guard.outputs.sha || github.sha }}
+          PREVIOUS: ${{ needs.plan.outputs.previous }}
+          GUARD: ${{ needs.guard.result }}
+          PLAN: ${{ needs.plan.result }}
+          RECHECK: ${{ needs.whatif-recheck.result }}
+          DEPLOY: ${{ needs.deploy.result }}
+        run: |
+          set -uo pipefail
+          git fetch --force --depth=1 origin "+refs/tags/${TAG}:refs/tags/${TAG}" || true
+          message="$(git for-each-ref --format='%(contents)' "refs/tags/${TAG}")"
+          {
+            echo "## Prod release \`$TAG\`"
+            echo
+            echo "- **Commit:** \`$SHA\`"
+            echo "- **Since:** ${PREVIOUS:+\`$PREVIOUS\`}${PREVIOUS:-first-ever release (every granted unit)}"
+            echo "- **Jobs:** guard $GUARD · plan $PLAN · what-if re-check $RECHECK · deploy $DEPLOY"
+            echo
+            echo "**Tag message:**"
+            echo
+            echo '```'
+            echo "${message:-(no message: lightweight tag)}"
+            echo '```'
+            echo
+            echo "### Units"
+            if [ -s deploy-results.tsv ]; then
+              awk -F'\t' '{ printf "- `%s`: %s\n", $1, $2 }' deploy-results.tsv
+            elif [ -f deploy-plan.json ]; then
+              jq -r 'if .deployCount == 0 then "No granted prod unit changed in this release." else
+                (.waves[].units[] | "- `\(.path)`: not deployed (deploy job: '"$DEPLOY"')") end' deploy-plan.json
+            else
+              echo "No plan: the run stopped before planning."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

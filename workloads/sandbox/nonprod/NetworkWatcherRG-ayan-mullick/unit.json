@@ -1,0 +1,17 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "ayan-mullick-sandbox-nonprod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "sandbox-nonprod-networkwatcherrg-ayan-mullick",
+  "resourceGroup": "NetworkWatcherRG",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "nonprod",
+  "status": "disabled",
+  "subscriptionId": "bd0cc3b6-d6f2-42b8-9f71-32af1e864dbc"
+}

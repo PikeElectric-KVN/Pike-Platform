@@ -1,0 +1,181 @@
+name: workload-request-pr
+
+# G8 (2026-11-09): opens the pike-platform PR for a workload request sent by
+# ops-request-assistant. The assistant, holding the requests GitHub App's
+# key, sends a repository_dispatch "workload-request" with the request
+# file, its domain, the requester's sign-in and the assistant's request ID.
+# This workflow checks it (ci/units/request-from-dispatch.sh), resolves its
+# IDs, renders its units and opens the PR as the requests App, so iac-ci and
+# the what-if gate run on it like any other PR. It never merges.
+# Registration and the decisions behind it: workload-requests/requests-app.md.
+#
+# repository_dispatch always runs this file from the default branch, so a
+# caller can't change the code that handles its payload. The payload is
+# untrusted: it reaches shell only through env, never interpolated into a
+# script, and the request engine validates the request when it renders.
+#
+# Three jobs, one credential each:
+#   check    no credential; refuses a bad payload before any key is read.
+#   repo-id  the repo-provisioning App (environment platform-repos), with a
+#            token for the one app repo and metadata read only: the app
+#            repo is private, and the requests App is installed on
+#            pike-platform alone.
+#   open-pr  environment platform-requests: an Entra read identity for
+#            --resolve's group/user lookups, and the requests App, with a
+#            token for pike-platform only, to push the branch and open the PR.
+
+on:
+  repository_dispatch:
+    types: [workload-request]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workload-request-pr-${{ github.event.client_payload.domain }}-${{ github.event.client_payload.workload }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: github.ref == 'refs/heads/main'
+    outputs:
+      github_repo: ${{ steps.check.outputs.github_repo }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the request
+        id: check
+        env:
+          DOMAIN: ${{ github.event.client_payload.domain }}
+          WORKLOAD: ${{ github.event.client_payload.workload }}
+          REQUEST: ${{ toJSON(github.event.client_payload.request) }}
+          REQUESTED_BY: ${{ github.event.client_payload.requestedBy }}
+          REQUEST_ID: ${{ github.event.client_payload.requestId }}
+        run: |
+          bash ci/units/request-from-dispatch.sh --dry-run > "$RUNNER_TEMP/dispatch.json"
+          echo "github_repo=$(jq -r .githubRepo "$RUNNER_TEMP/dispatch.json")" >> "$GITHUB_OUTPUT"
+
+  repo-id:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: platform-repos
+    outputs:
+      id: ${{ steps.id.outputs.id }}
+    steps:
+      - name: Repo-provisioning App token, that repo's metadata only
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.REPO_REQUEST_APP_ID }}
+          private-key: ${{ secrets.REPO_REQUEST_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ needs.check.outputs.github_repo }}
+          permission-metadata: read
+      - name: Look up the repo ID
+        id: id
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPO: ${{ github.repository_owner }}/${{ needs.check.outputs.github_repo }}
+        run: |
+          id=$(gh api "repos/$REPO" --jq .id) || { echo "::error::Couldn't read $REPO. Create it first (repo-request.yml)."; exit 1; }
+          [[ "$id" =~ ^[0-9]+$ ]] || { echo "::error::Unexpected repo ID for $REPO."; exit 1; }
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
+  open-pr:
+    needs: [check, repo-id]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: platform-requests
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3   # generate-from-request.sh runs the request engine
+
+      - name: Write the request
+        env:
+          DOMAIN: ${{ github.event.client_payload.domain }}
+          WORKLOAD: ${{ github.event.client_payload.workload }}
+          REQUEST: ${{ toJSON(github.event.client_payload.request) }}
+          REQUESTED_BY: ${{ github.event.client_payload.requestedBy }}
+          REQUEST_ID: ${{ github.event.client_payload.requestId }}
+          REPO_ID: ${{ needs.repo-id.outputs.id }}
+        run: |
+          bash ci/units/request-from-dispatch.sh > "$RUNNER_TEMP/dispatch.json"
+          path=$(jq -r .path "$RUNNER_TEMP/dispatch.json")
+          jq --arg id "$REPO_ID" '.githubRepoId = $id' "$path" > "$path.tmp" && mv "$path.tmp" "$path"
+
+      - name: Azure login (OIDC), Entra read only
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_REQUEST_RESOLVE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+
+      - name: Resolve, render and check
+        run: |
+          path=$(jq -r .path "$RUNNER_TEMP/dispatch.json")
+          bash ci/units/generate-from-request.sh --resolve "$path"
+          bash ci/units/generate-from-request.sh "$path" > "$RUNNER_TEMP/render.json"
+          bash ci/units/generate-from-request.sh --check > "$RUNNER_TEMP/check.json"
+
+      - name: Requests App token, pike-platform only
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.REQUESTS_APP_ID }}
+          private-key: ${{ secrets.REQUESTS_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+
+      - name: Push the branch and open the PR
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+        run: |
+          branch=$(jq -r .branch "$RUNNER_TEMP/dispatch.json")
+          path=$(jq -r .path "$RUNNER_TEMP/dispatch.json")
+          workload=$(jq -r .workload "$RUNNER_TEMP/dispatch.json")
+          domain=$(jq -r .domain "$RUNNER_TEMP/dispatch.json")
+          by=$(jq -r .requestedBy "$RUNNER_TEMP/dispatch.json")
+          rid=$(jq -r .requestId "$RUNNER_TEMP/dispatch.json")
+          if gh api "repos/$GITHUB_REPOSITORY/branches/$branch" --silent 2>/dev/null; then
+            echo "::error::Branch $branch already exists; finish or close that request first."
+            exit 1
+          fi
+          bot_id=$(gh api "users/${APP_SLUG}%5Bbot%5D" --jq .id)
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${bot_id}+${APP_SLUG}[bot]@users.noreply.github.com"
+          git switch -q -c "$branch"
+          git add -A workload-requests modules/iac-deploy-workloads-nonprod-rg-grant/instances ci/units/granted-nonprod-units.txt \
+            modules/iac-deploy-workloads-prod-rg-grant/instances ci/units/granted-prod-units.txt workloads
+          # Only the request and what it renders: anything else is a bug here.
+          if ! git diff --quiet || [ -n "$(git ls-files --others --exclude-standard)" ]; then
+            echo "::error::Rendering changed files outside the request's output:"
+            git status --short
+            exit 1
+          fi
+          git commit -q -F - <<EOF
+          Workload request: $workload ($domain)
+
+          Opened by ops-request-assistant for $by (request $rid).
+
+          Requested-by: $by
+          Request-id: $rid
+          EOF
+          git push -q "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$branch"
+          {
+            echo "Workload request for \`$workload\` in \`$domain\`, opened by ops-request-assistant."
+            echo ""
+            echo "- **Requested by:** $by (signed in to the assistant)"
+            echo "- **Assistant request:** \`$rid\`"
+            echo "- **Request file:** \`$path\`; everything else is its rendered output (\`generate-from-request.sh\`)."
+            echo ""
+            echo "The merge policy judges this like any request PR. Its author is the requests App, which is in no developers team, so the verdict is \`normal-review\`: the cloud team reviews it (workload-requests/requests-app.md)."
+          } > "$RUNNER_TEMP/pr-body.md"
+          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" \
+            --title "Workload request: $workload ($domain)" --body-file "$RUNNER_TEMP/pr-body.md" | tee "$RUNNER_TEMP/pr-url.txt"
+          echo "Opened $(cat "$RUNNER_TEMP/pr-url.txt")" >> "$GITHUB_STEP_SUMMARY"

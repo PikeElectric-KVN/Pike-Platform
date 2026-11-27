@@ -1,0 +1,38 @@
+{
+  "$schema": "../capability.schema.json",
+  "capability": "sql-database",
+  "family": "database",
+  "status": "supported",
+  "description": "Azure SQL Database — relational, Entra-only auth (no SQL login/password).",
+  "module": "modules/sql-database",
+  "nonprod": { "default": "dev-small", "fallbacks": [] },
+  "prod": { "default": "prod-standard" },
+  "profiles": {
+    "dev-small": {
+      "stage": "nonprod",
+      "resilience": "none",
+      "rtoMinutes": null,
+      "rpoMinutes": null,
+      "description": "General Purpose Serverless, 2 vCore ceiling. Auto-pauses when idle — dev/staging only.",
+      "settings": {
+        "skuName": "GP_S_Gen5_2",
+        "skuTier": "GeneralPurpose"
+      }
+    },
+    "prod-standard": {
+      "stage": "prod",
+      "resilience": "zonal",
+      "rtoMinutes": 720,
+      "rpoMinutes": 60,
+      "description": "General Purpose, 4 vCore, provisioned (not serverless) — default prod tier. Zone-redundant, geo-redundant backup storage, 35-day point-in-time restore (G5).",
+      "settings": {
+        "skuName": "GP_Gen5_4",
+        "skuTier": "GeneralPurpose",
+        "zoneRedundant": true,
+        "backupStorageRedundancy": "Geo",
+        "backupRetentionDays": 35
+      }
+    }
+  },
+  "creationOnly": {}
+}

@@ -1,0 +1,6 @@
+# Pike golden path: new-service / worker-python. Configures pytest
+# only: dependencies are in requirements.txt (runtime, what the image
+# installs) and requirements-dev.txt (tests). Run the tests with `pytest`.
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

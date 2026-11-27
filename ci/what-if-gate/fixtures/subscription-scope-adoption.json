@@ -1,0 +1,17 @@
+{
+  "_fixture_note": "Synthetic, subscription-scope shape (az deployment sub what-if). An existing subscription being adopted: its resource groups match live (NoChange), but the budget's code is missing a contact email set in the portal, and the subscription's tags resource would lose a tag. In adoption mode both must block as property-removal. Resource IDs have no /resourceGroups/ segment for the budget and tags, and the RGs themselves are Microsoft.Resources/resourceGroups.",
+  "status": "Succeeded",
+  "error": null,
+  "changes": [
+    {"resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-legacy-app", "changeType": "NoChange", "before": {}, "after": {}, "delta": null, "unsupportedReason": null},
+    {"resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-legacy-data", "changeType": "NoChange", "before": {}, "after": {}, "delta": null, "unsupportedReason": null},
+    {"resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Consumption/budgets/budget-monthly", "changeType": "Modify", "before": {}, "after": {}, "delta": [
+      {"path": "properties.notifications.actual_GreaterThan_80_Percent.contactEmails", "propertyChangeType": "Array", "before": null, "after": null, "children": [
+        {"path": "1", "propertyChangeType": "Delete", "before": "finance@pike.com", "after": null, "children": null}
+      ]}
+    ], "unsupportedReason": null},
+    {"resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Resources/tags/default", "changeType": "Modify", "before": {}, "after": {}, "delta": [
+      {"path": "properties.tags.costCenter", "propertyChangeType": "Delete", "before": "CC-1234", "after": null, "children": null}
+    ], "unsupportedReason": null}
+  ]
+}

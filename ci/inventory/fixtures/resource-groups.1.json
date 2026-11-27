@@ -1,0 +1,4 @@
+{"count": 2, "total_records": 3, "skip_token": "p2", "data": [
+  {"id": "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/rg-demo-qa", "name": "rg-demo-qa", "subscriptionId": "11111111-1111-1111-1111-111111111111", "location": "eastus2", "tags": null, "managedBy": null},
+  {"id": "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/RG-Demo-App", "name": "RG-Demo-App", "subscriptionId": "11111111-1111-1111-1111-111111111111", "location": "eastus2", "tags": {"Environment": "dev", "application": "demo"}, "managedBy": null}
+]}

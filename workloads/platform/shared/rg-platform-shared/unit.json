@@ -1,0 +1,10 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "name": "platform-shared-rg-platform-shared",
+  "scope": "resourceGroup",
+  "resourceGroup": "rg-platform-shared",
+  "subscriptionId": "dd3b0df5-64b5-4957-91d9-460799751de0",
+  "mode": "managed",
+  "stage": "global",
+  "stack": { "actionOnUnmanage": "detachAll", "denySettingsMode": "none" }
+}

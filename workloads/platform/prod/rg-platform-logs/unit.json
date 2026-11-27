@@ -1,0 +1,13 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "name": "platform-prod-rg-platform-logs",
+  "scope": "resourceGroup",
+  "resourceGroup": "rg-platform-logs",
+  "subscriptionId": "dd3b0df5-64b5-4957-91d9-460799751de0",
+  "mode": "managed",
+  "stage": "prod",
+  "stack": { "actionOnUnmanage": "detachAll", "denySettingsMode": "none" },
+  "dependsOn": [
+    "shared-services-prod-subscription"
+  ]
+}

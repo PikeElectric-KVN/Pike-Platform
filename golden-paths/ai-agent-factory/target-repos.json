@@ -1,0 +1,9 @@
+{
+  "$comment": "pike-platform :: golden-paths/ai-agent-factory/target-repos.json -- F3a. Fail-closed allow-list of GitHub repos the AI Development Factory's developer agent (pike-ai-dev-factory's orchestrator/develop.mts, now generalized to accept an arbitrary targetRepo) is permitted to open PRs against. A short, deliberately-curated list a human edits via PR when a new repo needs to be in scope -- not auto-discovered, not inferred from org membership. pike-ai-dev-factory's intake service validates a request's targetRepo against this file before ever invoking the developer agent; anything not listed here is refused outright, the same fail-closed posture as golden-paths/database-request/catalog.json. See this golden path's README.md for the cross-reference-sync note.",
+  "allowedRepos": [
+    "PikeElectric/pike-platform",
+    "PikeElectric/pike-ai-dev-factory",
+    "PikeElectric/ops-request-assistant",
+    "PikeElectric/aep-oncor-pdf-extractor"
+  ]
+}

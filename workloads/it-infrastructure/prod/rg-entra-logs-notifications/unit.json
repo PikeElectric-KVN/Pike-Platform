@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "it-infrastructure-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "it-infrastructure-prod-rg-entra-logs-notifications",
+  "resourceGroup": "rg-entra-logs-notifications",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "c034023e-30f9-4cc2-bb48-3e2dd650e85f"
+}

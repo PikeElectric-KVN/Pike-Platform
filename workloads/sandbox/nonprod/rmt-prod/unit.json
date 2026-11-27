@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "nathan-cannon-sandbox-nonprod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "sandbox-nonprod-rmt-prod",
+  "resourceGroup": "rmt-prod",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "nonprod",
+  "subscriptionId": "2b456635-429a-44af-9a5b-22912f404e38"
+}

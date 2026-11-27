@@ -1,0 +1,186 @@
+name: telemetry-canary
+
+# Proves each template's telemetry bootstrap (plan A8, GAPS #199) live in
+# MDM dev (ci/telemetry-canary/README.md): deploys the hello world of
+# containerize-service python, dotnet and node and of the new-service
+# api-service and worker templates, as they are on main, with build-deploy
+# and `platform-bindings: true`, then ci/telemetry-canary/check.sh finds
+# each one's telemetry in appi-mdm-dev-eastus2-001 by KQL under its own
+# cloud_RoleName.
+#
+# The `uses:` refs are a released build-deploy version, never @main or @v2.
+#
+# Identities: id-deploy-otel-canary-<stack>-dev (rg-mdm-dev's unit), each
+# trusting the telemetry-canary GitHub environment only. That environment
+# runs from main only. Its variables, per canary (prefix OTEL_CANARY_<STACK>_):
+# AZURE_CLIENT_ID and AZURE_KEY_VAULT_NAME (README, "One-time setup").
+# Prefixed so a missing one can't fall back to the repo's own AZURE_CLIENT_ID.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'ci/telemetry-canary/**'
+      - '.github/workflows/telemetry-canary.yml'
+      - 'golden-paths/containerize-service/dotnet/**'
+      - 'golden-paths/containerize-service/node/**'
+      - 'golden-paths/containerize-service/python/**'
+      - 'golden-paths/new-service/templates/api-service/Dockerfile'
+      - 'golden-paths/new-service/templates/api-service/package*.json'
+      - 'golden-paths/new-service/templates/api-service/src/**'
+      - 'golden-paths/new-service/templates/worker/Dockerfile'
+      - 'golden-paths/new-service/templates/worker/package*.json'
+      - 'golden-paths/new-service/templates/worker/src/**'
+  schedule:
+    # Mondays 14:40 UTC, after template-image-scan (13:40) and the B2 canary
+    # (14:10): catches a Distro, platform or Azure change between releases.
+    - cron: '40 14 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: telemetry-canary
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      since: ${{ steps.since.outputs.since }}
+    steps:
+      - name: Refuse anything but main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::telemetry-canary only runs from main (got ${{ github.ref }})"
+          exit 1
+      - name: Note the start, so the check counts only this run's telemetry
+        id: since
+        run: echo "since=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+
+  deploy-http:
+    needs: guard
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: otel-canary-python
+            path: golden-paths/containerize-service/python
+            prefix: OTEL_CANARY_PYTHON_
+            rollout: single
+          - app: otel-canary-dotnet
+            path: golden-paths/containerize-service/dotnet
+            prefix: OTEL_CANARY_DOTNET_
+            rollout: single
+          - app: otel-canary-node
+            path: golden-paths/containerize-service/node
+            prefix: OTEL_CANARY_NODE_
+            rollout: single
+          - app: otel-canary-api-service
+            path: golden-paths/new-service/templates/api-service
+            prefix: OTEL_CANARY_API_SERVICE_
+            # The B4 canary (plan B4): the new-service api-service template,
+            # which prod deploys with `rollout: canary`, takes each release
+            # through a real canary rollout. No traffic reaches it (public
+            # access off), so only restarts are judged, and there's no smoke
+            # test (the runner can't reach the label URL).
+            rollout: canary
+    # What build-deploy-api-service.yml declares for its jobs.
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      attestations: write
+      security-events: write
+    uses: PikeElectric/pike-platform/.github/workflows/build-deploy-api-service.yml@v2.6.0
+    with:
+      dockerfile-path: ${{ matrix.path }}/Dockerfile
+      context-path: ${{ matrix.path }}
+      app-name: ${{ matrix.app }}
+      config-file: ci/telemetry-canary/dev.yaml
+      platform-bindings: true
+      # One replica always, so each revision starts (and logs its telemetry
+      # line) without traffic: the environment has public access off.
+      min-replicas: 1
+      max-replicas: 1
+      rollout: ${{ matrix.rollout }}
+      # Short, so a release's canary takes minutes: two steps, 2 minutes
+      # each. Ignored by `rollout: single`.
+      canary-steps: "50,100"
+      canary-bake-minutes: 2
+      environment: telemetry-canary
+      vars-prefix: ${{ matrix.prefix }}
+      deploy-identity-resource-id: /subscriptions/ad482d17-e1b7-496f-9d97-f56b905c6530/resourceGroups/rg-mdm-dev/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-deploy-${{ matrix.app }}-dev
+      cost-center: CC-MDM
+      owner: pike-master-data-team
+      acr-login-server: crmdmnonprodeastus2001.azurecr.io
+      container-apps-environment-name: cae-mdm-dev-eastus2-001
+      resource-group: rg-mdm-dev
+      subscription-id: ad482d17-e1b7-496f-9d97-f56b905c6530
+
+  deploy-worker:
+    needs: guard
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      attestations: write
+      security-events: write
+    uses: PikeElectric/pike-platform/.github/workflows/build-deploy-worker.yml@v2.6.0
+    with:
+      dockerfile-path: golden-paths/new-service/templates/worker/Dockerfile
+      context-path: golden-paths/new-service/templates/worker
+      app-name: otel-canary-worker
+      config-file: ci/telemetry-canary/dev.yaml
+      platform-bindings: true
+      min-replicas: 1
+      max-replicas: 1
+      environment: telemetry-canary
+      vars-prefix: OTEL_CANARY_WORKER_
+      deploy-identity-resource-id: /subscriptions/ad482d17-e1b7-496f-9d97-f56b905c6530/resourceGroups/rg-mdm-dev/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-deploy-otel-canary-worker-dev
+      cost-center: CC-MDM
+      owner: pike-master-data-team
+      acr-login-server: crmdmnonprodeastus2001.azurecr.io
+      container-apps-environment-name: cae-mdm-dev-eastus2-001
+      resource-group: rg-mdm-dev
+      subscription-id: ad482d17-e1b7-496f-9d97-f56b905c6530
+
+  check:
+    # Whatever deployed is checked, so one broken stack doesn't hide the rest.
+    needs: [guard, deploy-http, deploy-worker]
+    if: ${{ !cancelled() && needs.guard.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: telemetry-canary
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+
+      # Any canary's identity will do: each has Contributor on rg-mdm-dev,
+      # which covers the App Insights query.
+      - name: Azure login (OIDC, the python canary's identity)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.OTEL_CANARY_PYTHON_AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ad482d17-e1b7-496f-9d97-f56b905c6530
+
+      - name: Each canary's telemetry, by KQL, under its own cloud_RoleName
+        run: |
+          bash ci/telemetry-canary/check.sh \
+            --subscription ad482d17-e1b7-496f-9d97-f56b905c6530 \
+            --resource-group rg-mdm-dev \
+            --app-insights appi-mdm-dev-eastus2-001 \
+            --since "${{ needs.guard.outputs.since }}" \
+            --http otel-canary-python,otel-canary-dotnet,otel-canary-node,otel-canary-api-service \
+            --worker otel-canary-worker
+
+      - name: Fail when a deploy failed
+        if: needs.deploy-http.result != 'success' || needs.deploy-worker.result != 'success'
+        run: |
+          echo "::error::A canary deploy failed (deploy-http: ${{ needs.deploy-http.result }}, deploy-worker: ${{ needs.deploy-worker.result }})"
+          exit 1

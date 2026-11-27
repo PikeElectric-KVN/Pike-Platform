@@ -1,0 +1,225 @@
+# Pike golden path: new-service / worker-python: production release (plan B5).
+#
+# Push an annotated tag vX.Y.Z on the commit uat runs, and this promotes
+# that exact image to prod: no rebuild (ADR-0004, `az acr import` into the
+# prod registry by the domain's promotion identity), the migrations first
+# when the app has them, then the app.
+#
+# - check: the tag is strict semver and uat runs the image built from the
+#   tagged commit, so prod gets what was tested.
+# - The `prod` GitHub environment holds the prod deploy identity's
+#   variables and its required reviewer. Set it to allow only `v*` tags.
+# - ACR_PROMOTION_CLIENT_ID (a repository variable) is the domain's
+#   promotion identity: AcrPull on the non-prod registry, AcrPush on prod.
+#
+# __PROD_*__ values come from the domain's prod tier when the repo is made;
+# while any is still a __TOKEN__, prod isn't set up for the domain yet.
+
+name: promote-prod
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  actions: read
+  contents: read
+  id-token: write
+  attestations: write
+  security-events: write
+
+jobs:
+  check:
+    # The tag names a release, and uat runs the image built from it.
+    runs-on: ubuntu-latest
+    environment: uat
+    steps:
+      - name: The tag is vX.Y.Z
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::$TAG isn't a release tag (vX.Y.Z)"; exit 1; }
+
+      - name: Azure login (OIDC, uat)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: uat runs this commit's image
+        env:
+          APP: __APP_NAME__
+          RG: ${{ vars.UAT_RESOURCE_GROUP }}
+        run: |
+          set -euo pipefail
+          [ -n "$RG" ] || { echo "::error::Set UAT_RESOURCE_GROUP on the uat environment (the app's uat resource group)"; exit 1; }
+          az extension add --name containerapp --upgrade --only-show-errors --output none
+          image=$(az containerapp show --name "$APP" --resource-group "$RG" --query "properties.template.containers[0].image" --output tsv)
+          if [ "${image##*:}" != "$GITHUB_SHA" ]; then
+            echo "::error::uat runs $image, not this tag's commit $GITHUB_SHA: deploy it to uat first"
+            exit 1
+          fi
+          echo "uat runs $image" >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    # Release notes from the commits since the last tag.
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: GitHub release with generated notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "$TAG"
+
+  # Database migrations (pike-platform plan P3-4; db/README.md). Off unless
+  # the repo has db/migrations/*.sql and this environment has the database
+  # variables pike-platform sets for an app whose workload request has a
+  # database. The Postgres server has no public access, so a GitHub runner
+  # can't reach it: migrate-image deploys db/Dockerfile as a Container Apps
+  # job in the app's resource group (inside the VNet), and migrate runs it
+  # once as the app's migrate identity, the server's Entra admin. The app
+  # deploys only after the migrations succeed.
+  db-check:
+    needs: check
+    runs-on: ubuntu-latest
+    environment: prod
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: db
+      - name: Check for migrations and the database variables
+        id: check
+        env:
+          MIGRATE_CLIENT_ID: ${{ vars.AZURE_MIGRATE_CLIENT_ID }}
+          SERVER: ${{ vars.POSTGRES_SERVER_FQDN }}
+          DATABASE: ${{ vars.POSTGRES_DATABASE_NAME }}
+        run: |
+          if ! ls db/migrations/*.sql >/dev/null 2>&1; then
+            echo "No db/migrations/*.sql: nothing to migrate."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          elif [ -z "$MIGRATE_CLIENT_ID" ] || [ -z "$SERVER" ] || [ -z "$DATABASE" ]; then
+            echo "::warning::db/migrations/ has SQL files, but the 'prod' environment has no AZURE_MIGRATE_CLIENT_ID, POSTGRES_SERVER_FQDN and POSTGRES_DATABASE_NAME, so the migrations were skipped. pike-platform sets them when the app's workload request has a database."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  migrate-image:
+    needs: db-check
+    if: needs.db-check.outputs.enabled == 'true'
+    uses: PikeElectric/pike-platform/.github/workflows/build-deploy-container-apps-job.yml@v2
+    with:
+      dockerfile-path: db/Dockerfile
+      app-name: __APP_NAME__-migrate
+      environment: prod
+      cost-center: __COST_CENTER__
+      owner: __OWNER__
+      acr-login-server: __PROD_ACR_LOGIN_SERVER__
+      container-apps-environment-name: __PROD_CONTAINER_APPS_ENVIRONMENT_NAME__
+      resource-group: __PROD_RESOURCE_GROUP__
+      # Runs only when the migrate job starts it.
+      trigger-type: Manual
+      # Promote, don't rebuild (ADR-0004).
+      source-acr-login-server: __ACR_LOGIN_SERVER__
+      source-image-tag: ${{ github.sha }}
+      promotion-client-id: ${{ vars.ACR_PROMOTION_CLIENT_ID }}
+
+  migrate:
+    needs: migrate-image
+    runs-on: ubuntu-latest
+    environment: prod
+    concurrency:
+      group: pike-migrate-${{ github.repository }}-prod
+      cancel-in-progress: false
+    env:
+      JOB: __APP_NAME__-migrate
+      RG: __PROD_RESOURCE_GROUP__
+      MIGRATE_CLIENT_ID: ${{ vars.AZURE_MIGRATE_CLIENT_ID }}
+      SERVER: ${{ vars.POSTGRES_SERVER_FQDN }}
+      DATABASE: ${{ vars.POSTGRES_DATABASE_NAME }}
+      DEPLOY_IDENTITY_ID: ${{ vars.AZURE_DEPLOY_IDENTITY_ID }}
+    steps:
+      # The deploy identity starts the job; the job itself runs as the
+      # migrate identity, which has no Azure role of its own.
+      - name: Azure login (OIDC)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Run the migrations once, as the migrate identity
+        run: |
+          set -euo pipefail
+          az extension add --name containerapp --upgrade --only-show-errors --output none
+          # The ID only: `-o tsv` prints a one-row [id, name] projection as two
+          # lines, not one tab-separated line (az 2.88), which made the ID
+          # "<id>\n<name>" and identity assign fail BadRequest (2026-11-24).
+          identity_id=$(az identity list --resource-group "$RG" --query "[?clientId=='$MIGRATE_CLIENT_ID'] | [0].id" --output tsv)
+          if [ -z "$identity_id" ]; then
+            echo "::error::No identity with client ID $MIGRATE_CLIENT_ID (AZURE_MIGRATE_CLIENT_ID) in $RG"
+            exit 1
+          fi
+          identity_name="${identity_id##*/}"
+          # Its Entra login name is the identity's name. app_identity is the
+          # role the app runs as (db/README.md).
+          az containerapp job identity assign --name "$JOB" --resource-group "$RG" --user-assigned "$identity_id" --output none
+          az containerapp job update --name "$JOB" --resource-group "$RG" --output none --set-env-vars \
+            "PGHOST=$SERVER" "PGDATABASE=$DATABASE" "PGUSER=$identity_name" "AZURE_CLIENT_ID=$MIGRATE_CLIENT_ID" \
+            "APP_IDENTITY=${DEPLOY_IDENTITY_ID##*/}"
+          execution=$(az containerapp job start --name "$JOB" --resource-group "$RG" --query name --output tsv)
+          echo "Started $execution"
+          deadline=$(( $(date +%s) + 30 * 60 ))
+          while :; do
+            status=$(az containerapp job execution show --name "$JOB" --resource-group "$RG" --job-execution-name "$execution" --query properties.status --output tsv)
+            case "$status" in
+              Succeeded) echo "$execution succeeded"; break ;;
+              Failed|Stopped|Degraded)
+                echo "::error::Migrations failed ($execution ended $status). The job's logs are in the environment's Log Analytics workspace (ContainerAppConsoleLogs_CL, ContainerJobName_s == \"$JOB\")."
+                exit 1 ;;
+            esac
+            if [ "$(date +%s)" -ge "$deadline" ]; then
+              echo "::error::$JOB execution $execution still $status after 30 minutes"
+              exit 1
+            fi
+            sleep 15
+          done
+          echo "Migrations ran as $identity_name: $execution succeeded." >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    # After the migrations, or without them when migrate is skipped.
+    needs: migrate
+    if: ${{ !failure() && !cancelled() }}
+    uses: PikeElectric/pike-platform/.github/workflows/build-deploy-worker.yml@v2
+    with:
+      dockerfile-path: Dockerfile
+      app-name: __APP_NAME__
+      environment: prod
+      cost-center: __COST_CENTER__
+      owner: __OWNER__
+      acr-login-server: __PROD_ACR_LOGIN_SERVER__
+      container-apps-environment-name: __PROD_CONTAINER_APPS_ENVIRONMENT_NAME__
+      resource-group: __PROD_RESOURCE_GROUP__
+      # Promote, don't rebuild (ADR-0004).
+      source-acr-login-server: __ACR_LOGIN_SERVER__
+      source-image-tag: ${{ github.sha }}
+      promotion-client-id: ${{ vars.ACR_PROMOTION_CLIENT_ID }}
+      # Prod sizing (Tier 1 standard): one replica always running, so queued
+      # work starts without a cold start, and room to 10 (the app's scale
+      # rules decide when). 1 vCPU and 2Gi for heavy processing; larger
+      # sizes or more replicas need a cloud-team review. Non-prod
+      # (deploy.yml) keeps the workflow defaults: 0 to 3 replicas.
+      cpu: "0.5"
+      memory: 1Gi
+      min-replicas: 1
+      max-replicas: 10
+      # The Azure identity comes from AZURE_CLIENT_ID, AZURE_TENANT_ID,
+      # AZURE_SUBSCRIPTION_ID and AZURE_DEPLOY_IDENTITY_ID, set as variables on the
+      # GitHub environment named in `environment` (the workflow reads
+      # them itself; v2).

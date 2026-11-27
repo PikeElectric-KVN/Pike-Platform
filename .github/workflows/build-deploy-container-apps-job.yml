@@ -1,0 +1,540 @@
+name: build-deploy-container-apps-job
+
+# Reusable workflow for golden-paths/new-service/SPEC.md's "batch job /
+# scheduled task" variant (deliberately scoped out of the main
+# api-service/worker/static-frontend path — see that SPEC.md's
+# "Original open questions" #2). Deploys a Microsoft.App/jobs resource
+# (cron-triggered by default; trigger-type Manual runs only when
+# started; trigger-type Event runs per Service Bus message; trigger-type
+# Registry leaves the trigger to the job's pike-platform unit, ADR-0013), not a Microsoft.App/containerApps resource — a Job has no replicas to keep warm and no ingress, so
+# there's nothing here resembling build-deploy-worker.yml's min/max
+# replicas or target-port inputs.
+#
+# Build/scan/push stage is the shared build-scan-push composite action,
+# as in build-deploy-worker.yml (Trivy scan, attestation, and ADR-0004
+# promotion-mode support) — only the deploy stage differs, since only
+# the target resource type changes. No base-image allowlist check
+# here (or in any archetype, as of 2026-10-20, GAPS.md #115) — enforced
+# structurally instead via golden-paths/containerize-service/
+# import-base-images.sh: a Dockerfile pulling FROM its own domain's ACR
+# (not mcr.microsoft.com directly) can't reference an unapproved image
+# because it was never imported there.
+#
+# No alert wiring here: as for the other archetypes in v2, alerts are
+# created by the app's pike-platform unit, not by a deploy.
+#
+# Every deploy applies the schedule, size, timeout and retry inputs, not
+# just the first (v1 only used them on create). With trigger-type Registry
+# (v2.6.0) the schedule and timeout are the unit's: registered in a workload
+# request's jobs section and applied when the unit deploys, so a deploy
+# leaves both alone. Deploys of the same Job
+# to the same environment queue rather than overlap (`concurrency` on
+# the deploy job): two at once fail with
+# ContainerAppsJobOperationInProgress.
+#
+# Consuming repos (the calling job must grant the same permissions as
+# build-deploy-api-service.yml's example, including `actions: read`):
+#   uses: PikeElectric/pike-platform/.github/workflows/build-deploy-container-apps-job.yml@v2
+#   with:
+#     dockerfile-path: services/my-extractor-job/Dockerfile
+#     app-name: my-extractor-job
+#     environment: dev
+#     acr-login-server: pikeacr.azurecr.io
+#     container-apps-environment-name: cae-mdm-dev
+#     resource-group: rg-mdm-dev
+#     cron-expression: "0 2 * * *"   # or trigger-type: Manual, or Registry, and no cron-expression
+#     cost-center: CC-MDM
+#     owner: pike-master-data-team
+#     vars-prefix: MY_EXTRACTOR_JOB_   # reads MY_EXTRACTOR_JOB_AZURE_CLIENT_ID etc. from the `dev` environment
+
+on:
+  workflow_call:
+    inputs:
+      dockerfile-path:
+        required: true
+        type: string
+      context-path:
+        required: false
+        type: string
+        default: "."
+      app-name:
+        required: true
+        type: string
+      environment:
+        description: "GitHub Environment name matching the component's app-platform-stack tier (e.g. 'dev') — required so this workflow's own jobs mint an OIDC token with an environment-scoped subject, matching the federated credential's repo:<org>@<orgId>/<repo>@<repoId>:environment:<tier> format (GAPS.md #105/#114). A job can only acquire this subject by declaring `environment:` itself; a caller setting `environment:` on the job that merely calls this reusable workflow via `uses:` has no effect, since GitHub rejects `environment:` on such a job entirely."
+        required: true
+        type: string
+      acr-login-server:
+        required: true
+        type: string
+      container-apps-environment-name:
+        required: true
+        type: string
+      resource-group:
+        required: true
+        type: string
+      trigger-type:
+        description: "Schedule (runs on cron-expression), Manual (runs only when started: az containerapp job start, the ARM API, or run-after-deploy), Event (v2.4.0: KEDA starts an execution per message on a Service Bus queue or subscription the Job receives on, named in config-file's `scale` section; needs config-file and platform-bindings: true) or Registry (v2.6.0, ADR-0013: the Job's pike-platform unit owns its trigger and timeout, registered in its workload request's jobs section; every deploy leaves both alone, and a new Job is created Manual until the unit's next deploy applies its registered trigger). Schedule, Manual and Event are applied on every deploy, so changing it switches an existing Job. Manual is for a Job that must be deployed but not fire yet, or that an outside scheduler starts."
+        required: false
+        type: string
+        default: "Schedule"
+      cron-expression:
+        description: "Standard 5-field cron expression, applied on every deploy. Required when trigger-type is Schedule; must be empty otherwise."
+        required: false
+        type: string
+        default: ""
+      replica-timeout:
+        description: "Max seconds a single execution can run before being killed. With trigger-type Registry it's used only when the Job is created: after that the unit's registered timeout applies."
+        required: false
+        type: number
+        default: 1800
+      replica-retry-limit:
+        required: false
+        type: number
+        default: 1
+      cpu:
+        required: false
+        type: string
+        default: "0.5"
+      memory:
+        required: false
+        type: string
+        default: "1Gi"
+      cost-center:
+        description: "CostCenter tag on the Job (e.g. CC-MDM). Tags are applied on create and on every update."
+        required: false
+        type: string
+        default: ""
+      owner:
+        description: "Owner tag on the Job (a team, not a person)."
+        required: false
+        type: string
+        default: ""
+      run-after-deploy:
+        description: "Start one execution right after deploying and wait for it: the workflow fails if it fails or doesn't finish within run-timeout-minutes. For a job that must run before the rest of a release, such as database migrations. A Schedule trigger's cron still applies."
+        required: false
+        type: boolean
+        default: false
+      run-timeout-minutes:
+        description: "How long run-after-deploy waits for the execution to finish."
+        required: false
+        type: number
+        default: 30
+      env-vars:
+        description: "Deprecated in v2, use config-file. Space-separated key=value pairs, e.g. 'FOO=bar BAZ=qux'. Can't be combined with config-file."
+        required: false
+        type: string
+        default: ""
+      config-file:
+        description: "Path in your repo to this app's runtime config for this environment, e.g. services/my-app/deploy/dev.yaml. YAML with two optional maps: `env` (variable: plain value) and `secrets` (variable: name of a secret in the app's own Key Vault, from app-platform-stack). Applied on every deploy and declarative: variables not in the file are removed from the app. With trigger-type Event (v2.4.0), its `scale` section (minExecutions, maxExecutions at most 30, azure-servicebus rules) is the Job's event trigger; see golden-paths/build-deploy/README.md. Empty (the default) leaves the app's variables alone."
+        required: false
+        type: string
+        default: ""
+      key-vault-name:
+        description: "Overrides <vars-prefix>AZURE_KEY_VAULT_NAME: the app's own vault (app-platform-stack's keyVaultName output). Only needed when config-file has secrets."
+        required: false
+        type: string
+        default: ""
+      platform-bindings:
+        description: "true also sets the values in the platform-bindings secret the platform writes into the app's own vault (plan B0d): Service Bus namespace and entities, App Insights connection string, AZURE_CLIENT_ID. Needs config-file, which can't also set those variables. false (the default) leaves config-file as it is."
+        required: false
+        type: boolean
+        default: false
+      vars-prefix:
+        description: "Prefix for the GitHub variables this workflow reads when client-id, deploy-identity-resource-id, tenant-id or subscription-id aren't passed, e.g. 'HCM_EXTRACTOR_' reads HCM_EXTRACTOR_AZURE_CLIENT_ID. Set those variables on the GitHub environment named by `environment`, so the same caller works unchanged in dev, qa, uat and prod. Tenant and subscription also fall back to unprefixed AZURE_TENANT_ID / AZURE_SUBSCRIPTION_ID. Empty (the default) reads the unprefixed names, for a repo with one app."
+        required: false
+        type: string
+        default: ""
+      client-id:
+        description: "Overrides <vars-prefix>AZURE_CLIENT_ID."
+        required: false
+        type: string
+        default: ""
+      tenant-id:
+        description: "Overrides <vars-prefix>AZURE_TENANT_ID / AZURE_TENANT_ID."
+        required: false
+        type: string
+        default: ""
+      subscription-id:
+        description: "Overrides <vars-prefix>AZURE_SUBSCRIPTION_ID / AZURE_SUBSCRIPTION_ID."
+        required: false
+        type: string
+        default: ""
+      deploy-identity-resource-id:
+        description: "Full resource ID of the app-platform-stack deploy identity (its deployIdentityId output, not client-id — that's the AAD app ID, this needs the Azure resource ID). This identity already has AcrPull/AcrPush on the registry (modules/container-registry/acr-pull-assignment.bicep, granted at app-stack deploy time, platform-owned) — the Job reuses it as its own runtime identity instead of a fresh system-assigned one, since --registry-identity system's own role-assignment convenience doesn't reliably resolve a registry living in a different resource group than the Job (confirmed live, GAPS.md #118)."
+        required: false
+        type: string
+        default: ""
+      source-acr-login-server:
+        description: "ADR-0004 promotion mode: set to promote an already-built image from this domain's Non-Prod registry into acr-login-server (Prod) via `az acr import`, instead of building/pushing a new one. Leave empty for a normal build (the default, unchanged behavior)."
+        required: false
+        type: string
+        default: ""
+      source-image-tag:
+        description: "Tag to promote from source-acr-login-server — defaults to this commit's SHA, but a promotion run triggered separately from the original non-prod build may need to name an earlier commit's tag explicitly."
+        required: false
+        type: string
+        default: ""
+      promotion-client-id:
+        description: "Client ID of a distinct OIDC identity scoped to AcrPull on the Non-Prod registry and AcrPush on the Prod registry only (ADR-0004) — required when source-acr-login-server is set. Never the same identity as client-id above, which is scoped to the deploy target's subscription generally, not cross-registry import specifically."
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  actions: read
+  contents: read
+  id-token: write
+  attestations: write
+  security-events: write
+
+jobs:
+  build-scan-push:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    outputs:
+      digest: ${{ steps.core.outputs.digest }}
+      image: ${{ steps.core.outputs.image }}
+    env:
+      # Inputs win; otherwise the caller's variables, read from this job's
+      # GitHub environment (a calling job can't set `environment:` itself,
+      # GAPS.md #114, so environment-scoped variables only reach here).
+      CLIENT_ID: ${{ inputs.client-id || vars[format('{0}AZURE_CLIENT_ID', inputs.vars-prefix)] }}
+      TENANT_ID: ${{ inputs.tenant-id || vars[format('{0}AZURE_TENANT_ID', inputs.vars-prefix)] || vars.AZURE_TENANT_ID }}
+      SUBSCRIPTION_ID: ${{ inputs.subscription-id || vars[format('{0}AZURE_SUBSCRIPTION_ID', inputs.vars-prefix)] || vars.AZURE_SUBSCRIPTION_ID }}
+      DEPLOY_IDENTITY_ID: ${{ inputs.deploy-identity-resource-id || vars[format('{0}AZURE_DEPLOY_IDENTITY_ID', inputs.vars-prefix)] }}
+    steps:
+      - name: Check the Azure identity is configured
+        run: |
+          missing=""
+          [ -n "$CLIENT_ID" ] || missing="$missing ${{ inputs.vars-prefix }}AZURE_CLIENT_ID"
+          [ -n "$TENANT_ID" ] || missing="$missing AZURE_TENANT_ID"
+          [ -n "$SUBSCRIPTION_ID" ] || missing="$missing AZURE_SUBSCRIPTION_ID"
+          [ -n "$DEPLOY_IDENTITY_ID" ] || missing="$missing ${{ inputs.vars-prefix }}AZURE_DEPLOY_IDENTITY_ID"
+          if [ -n "$missing" ]; then
+            echo "::error::Set these variables on the '${{ inputs.environment }}' GitHub environment (or pass the matching inputs):$missing"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7
+        if: inputs.source-acr-login-server == ''
+
+      # Build, scan and push (or promote) live in the shared composite
+      # action (.github/actions/build-scan-push); this job only supplies
+      # the archetype's inputs.
+      - name: Build, scan and push (or promote)
+        id: core
+        uses: PikeElectric/pike-platform/.github/actions/build-scan-push@main
+        with:
+          acr-login-server: ${{ inputs.acr-login-server }}
+          app-name: ${{ inputs.app-name }}
+          dockerfile-path: ${{ inputs.dockerfile-path }}
+          context-path: ${{ inputs.context-path }}
+          client-id: ${{ env.CLIENT_ID }}
+          tenant-id: ${{ env.TENANT_ID }}
+          subscription-id: ${{ env.SUBSCRIPTION_ID }}
+          source-acr-login-server: ${{ inputs.source-acr-login-server }}
+          source-image-tag: ${{ inputs.source-image-tag }}
+          promotion-client-id: ${{ inputs.promotion-client-id }}
+
+  deploy:
+    needs: build-scan-push
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    concurrency:
+      group: pike-deploy-${{ github.repository }}-${{ inputs.app-name }}-${{ inputs.environment }}
+      cancel-in-progress: false
+    env:
+      # Inputs win; otherwise the caller's variables, read from this job's
+      # GitHub environment (a calling job can't set `environment:` itself,
+      # GAPS.md #114, so environment-scoped variables only reach here).
+      CLIENT_ID: ${{ inputs.client-id || vars[format('{0}AZURE_CLIENT_ID', inputs.vars-prefix)] }}
+      TENANT_ID: ${{ inputs.tenant-id || vars[format('{0}AZURE_TENANT_ID', inputs.vars-prefix)] || vars.AZURE_TENANT_ID }}
+      SUBSCRIPTION_ID: ${{ inputs.subscription-id || vars[format('{0}AZURE_SUBSCRIPTION_ID', inputs.vars-prefix)] || vars.AZURE_SUBSCRIPTION_ID }}
+      DEPLOY_IDENTITY_ID: ${{ inputs.deploy-identity-resource-id || vars[format('{0}AZURE_DEPLOY_IDENTITY_ID', inputs.vars-prefix)] }}
+      KEY_VAULT_NAME: ${{ inputs.key-vault-name || vars[format('{0}AZURE_KEY_VAULT_NAME', inputs.vars-prefix)] }}
+    steps:
+      - name: Reject platform-bindings without config-file
+        # Bindings are applied by the runtime-config step, which runs only
+        # with config-file; without this they'd be skipped silently.
+        if: inputs.platform-bindings && inputs.config-file == ''
+        run: |
+          echo "::error::platform-bindings needs config-file: the bindings are applied with the runtime config file."
+          exit 1
+
+      - name: Check the Azure identity is configured
+        run: |
+          missing=""
+          [ -n "$CLIENT_ID" ] || missing="$missing ${{ inputs.vars-prefix }}AZURE_CLIENT_ID"
+          [ -n "$TENANT_ID" ] || missing="$missing AZURE_TENANT_ID"
+          [ -n "$SUBSCRIPTION_ID" ] || missing="$missing AZURE_SUBSCRIPTION_ID"
+          [ -n "$DEPLOY_IDENTITY_ID" ] || missing="$missing ${{ inputs.vars-prefix }}AZURE_DEPLOY_IDENTITY_ID"
+          if [ -n "$missing" ]; then
+            echo "::error::Set these variables on the '${{ inputs.environment }}' GitHub environment (or pass the matching inputs):$missing"
+            exit 1
+          fi
+
+      # Only needed to read the runtime config file from the caller's repo.
+      - uses: actions/checkout@v7
+        if: inputs.config-file != ''
+
+      - name: Reject env-vars combined with config-file
+        if: inputs.env-vars != '' && inputs.config-file != ''
+        run: |
+          echo "::error::Pass env-vars or config-file, not both: config-file replaces every variable, so env-vars would be lost."
+          exit 1
+
+      - name: Check trigger-type and cron-expression
+        env:
+          TRIGGER_TYPE: ${{ inputs.trigger-type }}
+          CRON: ${{ inputs.cron-expression }}
+          CONFIG_FILE: ${{ inputs.config-file }}
+          PLATFORM_BINDINGS: ${{ inputs.platform-bindings }}
+          RUN_AFTER_DEPLOY: ${{ inputs.run-after-deploy }}
+        run: |
+          case "$TRIGGER_TYPE" in
+            Schedule)
+              if [ -z "$CRON" ]; then
+                echo "::error::trigger-type Schedule needs cron-expression."
+                exit 1
+              fi ;;
+            Manual)
+              if [ -n "$CRON" ]; then
+                echo "::error::trigger-type Manual takes no cron-expression; remove it (a Manual Job runs only when started)."
+                exit 1
+              fi ;;
+            Event)
+              # The rules are in config-file's scale section, and a Service
+              # Bus rule takes its namespace from the platform bindings
+              # (plan B2); runtime-config checks the rules themselves.
+              if [ -n "$CRON" ]; then
+                echo "::error::trigger-type Event takes no cron-expression; remove it (an Event Job runs per message)."
+                exit 1
+              fi
+              if [ -z "$CONFIG_FILE" ] || [ "$PLATFORM_BINDINGS" != true ]; then
+                echo "::error::trigger-type Event needs config-file (its scale section names the queue or subscription) and platform-bindings: true."
+                exit 1
+              fi
+              if [ "$RUN_AFTER_DEPLOY" = true ]; then
+                echo "::error::trigger-type Event can't use run-after-deploy: an Event Job runs when messages arrive."
+                exit 1
+              fi ;;
+            Registry)
+              # ADR-0013: the job's unit owns the schedule (its workload
+              # request's jobs section), so a cron here would be a second copy.
+              if [ -n "$CRON" ]; then
+                echo "::error::trigger-type Registry takes no cron-expression: the Job's pike-platform unit owns its schedule (ADR-0013). Change it in the workload request's jobs section."
+                exit 1
+              fi ;;
+            *)
+              echo "::error::trigger-type must be Schedule, Manual, Event or Registry, not '$TRIGGER_TYPE'."
+              exit 1 ;;
+          esac
+
+      - name: Azure login (OIDC)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ env.CLIENT_ID }}
+          tenant-id: ${{ env.TENANT_ID }}
+          subscription-id: ${{ env.SUBSCRIPTION_ID }}
+
+      - name: Switch an existing Job's trigger type
+        # `az containerapp job update` can change a cron but not the
+        # trigger type, so a Job moving between Schedule and Manual is
+        # patched through ARM first: the new trigger's config in, the old
+        # ones cleared. A Job already on the right type, or not created
+        # yet, is left alone (create sets the type). A Job moving to Event
+        # is left too: the runtime-config step switches it with its rules
+        # (plan B2). Core az only, so no containerapp extension is needed
+        # here.
+        env:
+          APP: ${{ inputs.app-name }}
+          RG: ${{ inputs.resource-group }}
+          TRIGGER_TYPE: ${{ inputs.trigger-type }}
+          CRON: ${{ inputs.cron-expression }}
+        run: |
+          if [ "$TRIGGER_TYPE" = "Registry" ]; then
+            echo "$APP's trigger is its pike-platform unit's (ADR-0013); this deploy leaves it alone."
+            exit 0
+          fi
+          current=$(az resource show --resource-group "$RG" --name "$APP" --resource-type Microsoft.App/jobs \
+            --query "[id, properties.configuration.triggerType]" --output tsv 2>/dev/null || true)
+          if [ -z "$current" ]; then
+            echo "$APP doesn't exist yet; create sets trigger type $TRIGGER_TYPE."
+            exit 0
+          fi
+          id=$(echo "$current" | sed -n 1p)
+          type=$(echo "$current" | sed -n 2p)
+          if [ "$type" = "$TRIGGER_TYPE" ]; then
+            echo "$APP is already $TRIGGER_TYPE."
+            exit 0
+          fi
+          if [ "$TRIGGER_TYPE" = "Event" ]; then
+            echo "$APP is $type; the runtime-config step switches it to Event with its rules."
+            exit 0
+          fi
+          if [ "$TRIGGER_TYPE" = "Manual" ]; then
+            body='{"properties":{"configuration":{"triggerType":"Manual","manualTriggerConfig":{"parallelism":1,"replicaCompletionCount":1},"scheduleTriggerConfig":null,"eventTriggerConfig":null}}}'
+          else
+            body=$(printf '{"properties":{"configuration":{"triggerType":"Schedule","scheduleTriggerConfig":{"cronExpression":"%s","parallelism":1,"replicaCompletionCount":1},"manualTriggerConfig":null,"eventTriggerConfig":null}}}' "$CRON")
+          fi
+          az rest --method patch --url "https://management.azure.com${id}?api-version=2024-03-01" --body "$body" --output none
+          echo "Switched $APP from $type to $TRIGGER_TYPE."
+
+      - name: Deploy to Container Apps Jobs (create or update)
+        uses: azure/cli@v3
+        with:
+          inlineScript: |
+            IMAGE="${{ needs.build-scan-push.outputs.image }}"
+            TAGS=(Environment="${{ inputs.environment }}" Application="${{ inputs.app-name }}")
+            [ -n "${{ inputs.cost-center }}" ] && TAGS+=(CostCenter="${{ inputs.cost-center }}")
+            [ -n "${{ inputs.owner }}" ] && TAGS+=(Owner="${{ inputs.owner }}")
+            if az containerapp job show --name "${{ inputs.app-name }}" --resource-group "${{ inputs.resource-group }}" &>/dev/null; then
+              UPDATE_ARGS=(
+                --name "${{ inputs.app-name }}"
+                --resource-group "${{ inputs.resource-group }}"
+                --image "$IMAGE"
+                --replica-retry-limit ${{ inputs.replica-retry-limit }}
+                --cpu "${{ inputs.cpu }}"
+                --memory "${{ inputs.memory }}"
+                --tags "${TAGS[@]}"
+              )
+              # Registry (ADR-0013): the unit owns the timeout as well as the
+              # trigger, so update sends neither.
+              if [ "${{ inputs.trigger-type }}" != "Registry" ]; then
+                UPDATE_ARGS+=(--replica-timeout ${{ inputs.replica-timeout }})
+              fi
+              if [ "${{ inputs.trigger-type }}" = "Schedule" ]; then
+                UPDATE_ARGS+=(--cron-expression "${{ inputs.cron-expression }}")
+              fi
+              if [ -n "${{ inputs.env-vars }}" ]; then
+                UPDATE_ARGS+=(--set-env-vars ${{ inputs.env-vars }})
+              fi
+              az containerapp job update "${UPDATE_ARGS[@]}"
+            else
+              # An Event Job is created Manual: its trigger needs the rules in
+              # config-file, which the runtime-config step sets (plan B2).
+              TRIGGER="${{ inputs.trigger-type }}"
+              if [ "$TRIGGER" = "Event" ]; then
+                TRIGGER=Manual
+              fi
+              # A Registry Job is created Manual too, so it can't fire before
+              # its unit's next deploy applies the registered trigger (ADR-0013).
+              if [ "$TRIGGER" = "Registry" ]; then
+                TRIGGER=Manual
+              fi
+              CREATE_ARGS=(
+                --name "${{ inputs.app-name }}"
+                --resource-group "${{ inputs.resource-group }}"
+                --environment "${{ inputs.container-apps-environment-name }}"
+                --image "$IMAGE"
+                --user-assigned "${{ env.DEPLOY_IDENTITY_ID }}"
+                --registry-server "${{ inputs.acr-login-server }}"
+                --registry-identity "${{ env.DEPLOY_IDENTITY_ID }}"
+                --trigger-type "$TRIGGER"
+                --replica-timeout ${{ inputs.replica-timeout }}
+                --replica-retry-limit ${{ inputs.replica-retry-limit }}
+                --replica-completion-count 1
+                --parallelism 1
+                --cpu "${{ inputs.cpu }}"
+                --memory "${{ inputs.memory }}"
+                --tags "${TAGS[@]}"
+              )
+              if [ "${{ inputs.trigger-type }}" = "Schedule" ]; then
+                CREATE_ARGS+=(--cron-expression "${{ inputs.cron-expression }}")
+              fi
+              if [ -n "${{ inputs.env-vars }}" ]; then
+                CREATE_ARGS+=(--env-vars ${{ inputs.env-vars }})
+              fi
+              az containerapp job create "${CREATE_ARGS[@]}"
+            fi
+
+      - name: Attach deploy identity and configure registry auth (create and update)
+        uses: azure/cli@v3
+        with:
+          # The create branch above already passes --user-assigned /
+          # --registry-identity so a brand-new Job has working registry
+          # auth before Azure's synchronous image-pull validation at
+          # create time (a private ACR otherwise hard-fails
+          # `containerapp job create` on first-ever deploy, since this
+          # step used to run strictly after create -- confirmed live).
+          # This step still runs unconditionally on every deploy (both
+          # branches) as a separate, idempotent call: it's the only
+          # thing that runs at all on the update branch, and it
+          # self-heals a Job any prior run left half-configured.
+          # --registry-identity system (tried previously) tries to
+          # auto-grant AcrPull to a brand-new system-assigned identity,
+          # but silently fails to resolve the registry when it lives in
+          # a different resource group than the Job (confirmed live,
+          # GAPS.md #118) -- reusing the deploy identity sidesteps this
+          # entirely: it already has AcrPull/AcrPush on the registry
+          # (modules/container-registry/acr-pull-assignment.bicep,
+          # granted at app-platform-stack deploy time by the platform,
+          # not something this pipeline needs to grant itself).
+          inlineScript: |
+            az containerapp job identity assign \
+              --name "${{ inputs.app-name }}" \
+              --resource-group "${{ inputs.resource-group }}" \
+              --user-assigned "${{ env.DEPLOY_IDENTITY_ID }}"
+            az containerapp job registry set \
+              --name "${{ inputs.app-name }}" \
+              --resource-group "${{ inputs.resource-group }}" \
+              --server "${{ inputs.acr-login-server }}" \
+              --identity "${{ env.DEPLOY_IDENTITY_ID }}"
+
+      - name: Add the Container Apps CLI extension
+        # The steps below use the runner's own az, which installs extensions
+        # on first use only after a prompt it can't show in CI.
+        if: inputs.config-file != '' || inputs.run-after-deploy
+        run: az extension add --name containerapp --upgrade --only-show-errors --output none
+
+      - name: Apply runtime config (env vars and Key Vault references)
+        # Shared composite action (.github/actions/runtime-config). The
+        # deploy identity reads the referenced secrets at run time; it has
+        # Key Vault Secrets User on the app's vault (app-platform-stack).
+        # For trigger-type Event it also sets the Event trigger from the
+        # file's scale section, with KEDA as the Job's identity (plan B2).
+        if: inputs.config-file != ''
+        uses: PikeElectric/pike-platform/.github/actions/runtime-config@main
+        with:
+          config-file: ${{ inputs.config-file }}
+          app-kind: containerapp job
+          app-name: ${{ inputs.app-name }}
+          resource-group: ${{ inputs.resource-group }}
+          key-vault-name: ${{ env.KEY_VAULT_NAME }}
+          deploy-identity-id: ${{ env.DEPLOY_IDENTITY_ID }}
+          platform-bindings: ${{ inputs.platform-bindings }}
+          # runtime-config only needs to know whether the job is Event (its
+          # scale section); a Registry job's trigger is never touched there.
+          trigger-type: ${{ inputs.trigger-type == 'Registry' && 'Manual' || inputs.trigger-type }}
+          vars-prefix: ${{ inputs.vars-prefix }}
+          environment: ${{ inputs.environment }}
+
+      - name: Run once and wait (run-after-deploy)
+        # Runs after the image, identity and config are in place, so the
+        # execution uses exactly what was just deployed.
+        if: inputs.run-after-deploy
+        env:
+          APP: ${{ inputs.app-name }}
+          RG: ${{ inputs.resource-group }}
+          TIMEOUT_MINUTES: ${{ inputs.run-timeout-minutes }}
+        run: |
+          set -euo pipefail
+          execution=$(az containerapp job start --name "$APP" --resource-group "$RG" --query name --output tsv)
+          echo "Started $execution"
+          deadline=$(( $(date +%s) + TIMEOUT_MINUTES * 60 ))
+          while :; do
+            status=$(az containerapp job execution show --name "$APP" --resource-group "$RG" --job-execution-name "$execution" --query properties.status --output tsv)
+            case "$status" in
+              Succeeded) echo "$execution succeeded"; break ;;
+              Failed|Stopped|Degraded)
+                echo "::error::$APP execution $execution ended $status. Its logs are in the environment's Log Analytics workspace (ContainerAppConsoleLogs_CL, ContainerJobName_s == \"$APP\")."
+                exit 1 ;;
+            esac
+            if [ "$(date +%s)" -ge "$deadline" ]; then
+              echo "::error::$APP execution $execution still $status after ${TIMEOUT_MINUTES} minutes"
+              exit 1
+            fi
+            sleep 15
+          done
+          echo "$APP ran once after deploy: $execution succeeded." >> "$GITHUB_STEP_SUMMARY"

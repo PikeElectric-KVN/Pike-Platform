@@ -1,0 +1,121 @@
+{
+  "$schema": "./domain.schema.json",
+  "domain": "field-services",
+  "githubOrg": "PikeElectric",
+  "githubOrgId": "2332488",
+  "onboarding": {
+    "deployPrincipalId": "ad0f642c-9314-4de3-a409-c43085552016",
+    "planPrincipalId": "90656269-0397-4a88-96a2-84d8db15fe8c",
+    "grantorRoleGuid": "1511c028-8911-562d-b6cd-cf3249619afe",
+    "whatIfOperatorRoleGuid": "bd618c3b-cec0-59dc-949d-0f4f5eb32452",
+    "networkJoinerRoleGuid": "c633f96c-2bfc-5e9d-b624-624da7fa3026",
+    "deploymentRecordsRoleGuid": "8d34d6d8-46d2-5144-b576-37e7194756e3",
+    "blobContainersRoleGuid": "cbc35794-581f-5391-9f5d-7a1341b5c1e8",
+    "developerRead": true
+  },
+  "bands": {
+    "nonprod": {
+      "subscriptionId": "03614ca2-2e7d-4eb7-b2ec-293e243f9dc3",
+      "virtualNetworks": [
+        { "name": "vnet-fieldservices-nonprod-eastus2-001", "resourceGroupName": "rg-fieldservices-shared" }
+      ]
+    },
+    "prod": {
+      "subscriptionId": "368a720d-0c06-465b-aefe-9d5645f77283",
+      "resourceGroupName": "rg-fieldservices-platform-prod",
+      "logAnalyticsWorkspaceId": "/subscriptions/368a720d-0c06-465b-aefe-9d5645f77283/resourceGroups/rg-fieldservices-platform-prod/providers/Microsoft.OperationalInsights/workspaces/log-fieldservices-prod",
+      "virtualNetworks": [
+        { "name": "vnet-fieldservices-prod", "resourceGroupName": "rg-fieldservices-platform-prod" },
+        { "name": "vnet-fieldservices-prod-eastus2-001", "resourceGroupName": "rg-fieldservices-prod" }
+      ]
+    }
+  },
+  "tiers": {
+    "dev": {
+      "stage": "nonprod",
+      "subscriptionId": "03614ca2-2e7d-4eb7-b2ec-293e243f9dc3",
+      "dependsOn": ["field-services-nonprod-subscription", "field-services-nonprod-rg-fieldservices-shared"],
+      "logAnalyticsWorkspaceId": "/subscriptions/03614ca2-2e7d-4eb7-b2ec-293e243f9dc3/resourceGroups/rg-fieldservices-dev/providers/Microsoft.OperationalInsights/workspaces/log-fieldservices-dev-eastus2-001",
+      "sharedAcrName": "crfieldservicesnonprodeastus2001",
+      "sharedAcrResourceGroupName": "rg-fieldservices-shared",
+      "containerAppsEnvironmentName": "cae-fieldservices-dev-eastus2-001",
+      "containerAppsEnvironmentResourceGroupName": "rg-fieldservices-dev",
+      "onboarding": {
+        "resourceGroupLocation": "eastus2",
+        "registryGrantorAssignmentName": "b78291b4-21e7-43a4-9c7d-8d4280f8b147",
+        "environmentGrantorAssignmentName": "faa4eb77-7a8e-4528-9fb3-b565c644a135"
+      },
+      "postgres": {
+        "delegatedSubnetId": "/subscriptions/03614ca2-2e7d-4eb7-b2ec-293e243f9dc3/resourceGroups/rg-fieldservices-shared/providers/Microsoft.Network/virtualNetworks/vnet-fieldservices-nonprod-eastus2-001/subnets/snet-postgres-dev",
+        "privateDnsZoneId": "/subscriptions/dd3b0df5-64b5-4957-91d9-460799751de0/resourceGroups/rg-dns-privatelink/providers/Microsoft.Network/privateDnsZones/privatelink.postgres.database.azure.com"
+      },
+      "storage": { "accountName": "stfieldsvcdeveastus2001", "resourceGroupName": "rg-fieldservices-shared" }
+    },
+    "qa": {
+      "stage": "nonprod",
+      "subscriptionId": "03614ca2-2e7d-4eb7-b2ec-293e243f9dc3",
+      "dependsOn": ["field-services-nonprod-subscription", "field-services-nonprod-rg-fieldservices-shared"],
+      "logAnalyticsWorkspaceId": "/subscriptions/03614ca2-2e7d-4eb7-b2ec-293e243f9dc3/resourceGroups/rg-fieldservices-qa/providers/Microsoft.OperationalInsights/workspaces/log-fieldservices-qa-eastus2-001",
+      "sharedAcrName": "crfieldservicesnonprodeastus2001",
+      "sharedAcrResourceGroupName": "rg-fieldservices-shared",
+      "containerAppsEnvironmentName": "cae-fieldservices-qa-eastus2-001",
+      "containerAppsEnvironmentResourceGroupName": "rg-fieldservices-qa",
+      "onboarding": {
+        "resourceGroupLocation": "eastus2",
+        "registryGrantorAssignmentName": "b78291b4-21e7-43a4-9c7d-8d4280f8b147",
+        "environmentGrantorAssignmentName": "36c002b1-8cb6-433f-b226-9b87d6a041a6"
+      },
+      "postgres": {
+        "delegatedSubnetId": "/subscriptions/03614ca2-2e7d-4eb7-b2ec-293e243f9dc3/resourceGroups/rg-fieldservices-shared/providers/Microsoft.Network/virtualNetworks/vnet-fieldservices-nonprod-eastus2-001/subnets/snet-postgres-qa",
+        "privateDnsZoneId": "/subscriptions/dd3b0df5-64b5-4957-91d9-460799751de0/resourceGroups/rg-dns-privatelink/providers/Microsoft.Network/privateDnsZones/privatelink.postgres.database.azure.com",
+        "availabilityZone": 3
+      },
+      "storage": { "accountName": "stfieldsvcqaeastus2001", "resourceGroupName": "rg-fieldservices-shared" }
+    },
+    "uat": {
+      "stage": "nonprod",
+      "subscriptionId": "03614ca2-2e7d-4eb7-b2ec-293e243f9dc3",
+      "dependsOn": ["field-services-nonprod-subscription", "field-services-nonprod-rg-fieldservices-shared"],
+      "logAnalyticsWorkspaceId": "/subscriptions/03614ca2-2e7d-4eb7-b2ec-293e243f9dc3/resourceGroups/rg-fieldservices-uat/providers/Microsoft.OperationalInsights/workspaces/log-fieldservices-uat-eastus2-001",
+      "sharedAcrName": "crfieldservicesnonprodeastus2001",
+      "sharedAcrResourceGroupName": "rg-fieldservices-shared",
+      "containerAppsEnvironmentName": "cae-fieldservices-uat-eastus2-001",
+      "containerAppsEnvironmentResourceGroupName": "rg-fieldservices-uat",
+      "onboarding": {
+        "resourceGroupLocation": "eastus2",
+        "registryGrantorAssignmentName": "b78291b4-21e7-43a4-9c7d-8d4280f8b147",
+        "environmentGrantorAssignmentName": "311df455-c96c-4100-9202-f567be8cfd7b"
+      },
+      "postgres": {
+        "delegatedSubnetId": "/subscriptions/03614ca2-2e7d-4eb7-b2ec-293e243f9dc3/resourceGroups/rg-fieldservices-shared/providers/Microsoft.Network/virtualNetworks/vnet-fieldservices-nonprod-eastus2-001/subnets/snet-postgres-uat",
+        "privateDnsZoneId": "/subscriptions/dd3b0df5-64b5-4957-91d9-460799751de0/resourceGroups/rg-dns-privatelink/providers/Microsoft.Network/privateDnsZones/privatelink.postgres.database.azure.com"
+      },
+      "storage": { "accountName": "stfieldsvcuateastus2001", "resourceGroupName": "rg-fieldservices-shared" }
+    },
+    "prod": {
+      "stage": "prod",
+      "subscriptionId": "368a720d-0c06-465b-aefe-9d5645f77283",
+      "dependsOn": ["field-services-prod-subscription", "field-services-prod-rg-fieldservices-shared-prod"],
+      "logAnalyticsWorkspaceId": "/subscriptions/368a720d-0c06-465b-aefe-9d5645f77283/resourceGroups/rg-fieldservices-prod/providers/Microsoft.OperationalInsights/workspaces/log-fieldservices-prod-eastus2-001",
+      "sharedAcrName": "crfieldservicesprodeastus2001",
+      "sharedAcrResourceGroupName": "rg-fieldservices-shared-prod",
+      "containerAppsEnvironmentName": "cae-fieldservices-prod-eastus2-001",
+      "containerAppsEnvironmentResourceGroupName": "rg-fieldservices-prod",
+      "prodGrant": {
+        "deployPrincipalId": "62e0b60d-3c59-4dbb-a13e-2bd0fe73a1d2",
+        "resourceGroupLocation": "eastus2"
+      },
+      "keyVault": {
+        "privateEndpointSubnetId": "/subscriptions/368a720d-0c06-465b-aefe-9d5645f77283/resourceGroups/rg-fieldservices-prod/providers/Microsoft.Network/virtualNetworks/vnet-fieldservices-prod-eastus2-001/subnets/snet-pe",
+        "privateDnsZoneId": "/subscriptions/b0581a21-6e46-4017-b0f1-3530d11b35b3/resourceGroups/vNet-DevTest-EDW/providers/Microsoft.Network/privateDnsZones/privatelink.vaultcore.azure.net"
+      },
+      "secretsOfficers": [
+        { "name": "Azure - Field Services Prod Secrets Officers", "objectId": "9553bed0-a079-4328-be87-37d467253f3c" }
+      ],
+      "postgres": {
+        "delegatedSubnetId": "/subscriptions/368a720d-0c06-465b-aefe-9d5645f77283/resourceGroups/rg-fieldservices-prod/providers/Microsoft.Network/virtualNetworks/vnet-fieldservices-prod-eastus2-001/subnets/snet-db",
+        "privateDnsZoneId": "/subscriptions/dd3b0df5-64b5-4957-91d9-460799751de0/resourceGroups/rg-dns-privatelink/providers/Microsoft.Network/privateDnsZones/privatelink.postgres.database.azure.com"
+      }
+    }
+  }
+}

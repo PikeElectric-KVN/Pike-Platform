@@ -1,0 +1,9 @@
+[
+  {
+    "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dns-privatelink/providers/Microsoft.Network/privateDnsZones/privatelink.postgres.database.azure.com/A/b43fd6705213",
+    "owner": "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/rg-pg-dev/providers/Microsoft.DBforPostgreSQL/flexibleServers/psql-fixture-dev",
+    "ips": [
+      "10.240.56.133"
+    ]
+  }
+]

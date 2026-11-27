@@ -1,0 +1,19 @@
+{
+  "$schema": "../../../../../../workload-requests/request.schema.json",
+  "workload": "crewboard",
+  "applicationName": "Crew Board",
+  "owner": "field-services-team",
+  "costCenter": "CC-FIELDSERVICES",
+  "environments": ["dev", "qa", "uat"],
+  "githubRepo": "crewboard",
+  "githubRepoId": "1000000001",
+  "secretsOfficers": [
+    { "name": "Azure - Field Services Non-Prod Contributor", "objectId": "af296139-56ca-47ff-8910-fb5530e7a65d" }
+  ],
+  "storage": {
+    "containers": [
+      { "name": "crew-exports", "readwrite": ["crewboard"] },
+      { "name": "crew-photos", "read": ["crewboard"] }
+    ]
+  }
+}

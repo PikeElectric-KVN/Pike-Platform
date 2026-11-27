@@ -1,0 +1,337 @@
+name: database-request
+
+# Reusable workflow for golden-paths/database-request (S7.2). Self-
+# service is a config-file PR against the fixed catalog in
+# golden-paths/database-request/catalog.json, per AGENTS.md §2.3 — not
+# a freeform request.
+#
+# Gate order: resolve config against catalog (fails fast if the
+# engine/tier isn't approved) -> what-if on PR (dry run, no resource
+# created, posted as a plan for review) -> real deploy on merge to
+# main. Uses resolve-request.sh, the same script
+# database-request.tests.ps1 (S7.3) exercises, so this pipeline and
+# its test run identical resolution logic.
+#
+# On a real deploy, also wires the E9 alert set (modules/action-group +
+# modules/alerts-database) — storage nearing capacity, CPU saturation,
+# connection exhaustion — per docs/launch-readiness-checklist.md. See
+# docs/runbooks/databases.md for what to do when one fires.
+#
+# Consuming repos:
+#   uses: PikeElectric/pike-platform/.github/workflows/database-request.yml@v1
+#   with:
+#     config-path: databases/checkout-db.json
+#     resource-group: rg-field-services-dev
+#     log-analytics-workspace-id: /subscriptions/.../workspaces/law-field-services
+#     private-endpoint-subnet-id: /subscriptions/.../subnets/private-endpoints   # sql-database
+#     delegated-subnet-id: /subscriptions/.../subnets/postgres-delegated        # postgresql-flexible-server
+#     private-dns-zone-id: /subscriptions/.../privateDnsZones/privatelink...
+#     entra-admin-group-id: <group object id>
+#     entra-admin-group-name: "Azure - checkout SQL Admins"
+#     notification-emails: '["field-services-team@pike.com"]'
+#     client-id: ${{ vars.AZURE_CLIENT_ID }}
+#     tenant-id: ${{ vars.AZURE_TENANT_ID }}
+#     subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+#     deploy: ${{ github.ref == 'refs/heads/main' }}
+#     key-vault-name: kv-field-services-prod  # only required if the
+#                                              # config includes a
+#                                              # nativeCredentialException
+#                                              # (E17, GAPS.md #41)
+
+on:
+  workflow_call:
+    inputs:
+      config-path:
+        required: true
+        type: string
+      resource-group:
+        required: true
+        type: string
+      log-analytics-workspace-id:
+        required: true
+        type: string
+      private-endpoint-subnet-id:
+        required: false
+        type: string
+        default: ""
+      delegated-subnet-id:
+        required: false
+        type: string
+        default: ""
+      private-dns-zone-id:
+        required: true
+        type: string
+      entra-admin-group-id:
+        required: true
+        type: string
+      entra-admin-group-name:
+        required: true
+        type: string
+      notification-emails:
+        description: "JSON array of email addresses for the alert action group, e.g. '[\"team@pike.com\"]'."
+        required: true
+        type: string
+      platform-ref:
+        description: "Version tag of PikeElectric/pike-platform to pull modules/ and the catalog from — pin this, don't track main (AGENTS.md §5)."
+        required: false
+        type: string
+        default: "v1"
+      client-id:
+        required: true
+        type: string
+      tenant-id:
+        required: true
+        type: string
+      subscription-id:
+        required: true
+        type: string
+      deploy:
+        description: "Actually provision (az deployment group create). False for PR validation, true on merge to main."
+        required: false
+        type: boolean
+        default: false
+      key-vault-name:
+        description: "E17: required only if the request includes a nativeCredentialException — the Key Vault (modules/key-vault) the generated password is stored in. Reused, not created here."
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  resolve-and-plan:
+    runs-on: ubuntu-latest
+    outputs:
+      engine: ${{ steps.resolve.outputs.engine }}
+      workload-name: ${{ steps.resolve.outputs.workload-name }}
+      environment: ${{ steps.resolve.outputs.environment }}
+      cost-center: ${{ steps.resolve.outputs.cost-center }}
+      owner: ${{ steps.resolve.outputs.owner }}
+      application-name: ${{ steps.resolve.outputs.application-name }}
+      server-id: ${{ steps.deploy.outputs.server-id }}
+      database-name: ${{ steps.deploy.outputs.database-name }}
+      needs-native-credential: ${{ steps.resolve.outputs.needs-native-credential }}
+      native-credential-reason: ${{ steps.resolve.outputs.native-credential-reason }}
+      native-credential-access-type: ${{ steps.resolve.outputs.native-credential-access-type }}
+      native-credential-app-principal-id: ${{ steps.resolve.outputs.native-credential-app-principal-id }}
+      native-credential-human-group-id: ${{ steps.resolve.outputs.native-credential-human-group-id }}
+      native-credential-human-group-name: ${{ steps.resolve.outputs.native-credential-human-group-name }}
+    steps:
+      - name: Checkout requesting repo
+        uses: actions/checkout@v7
+
+      - name: Checkout pike-platform (modules + catalog)
+        uses: actions/checkout@v7
+        with:
+          repository: PikeElectric/pike-platform
+          ref: ${{ inputs.platform-ref }}
+          path: platform
+
+      - name: Resolve request against the approved catalog
+        id: resolve
+        env:
+          LOG_ANALYTICS_WORKSPACE_ID: ${{ inputs.log-analytics-workspace-id }}
+          PRIVATE_ENDPOINT_SUBNET_ID: ${{ inputs.private-endpoint-subnet-id }}
+          DELEGATED_SUBNET_ID: ${{ inputs.delegated-subnet-id }}
+          PRIVATE_DNS_ZONE_ID: ${{ inputs.private-dns-zone-id }}
+          ENTRA_ADMIN_GROUP_ID: ${{ inputs.entra-admin-group-id }}
+          ENTRA_ADMIN_GROUP_NAME: ${{ inputs.entra-admin-group-name }}
+        run: |
+          chmod +x platform/golden-paths/database-request/resolve-request.sh
+          platform/golden-paths/database-request/resolve-request.sh \
+            "${{ inputs.config-path }}" \
+            "platform/golden-paths/database-request/catalog.json" \
+            > resolved-params.json
+          ENGINE=$(jq -r .engine "${{ inputs.config-path }}")
+          MODULE=$(jq -r ".\"${ENGINE}\".module" platform/golden-paths/database-request/catalog.json)
+          {
+            echo "template-file=platform/${MODULE}/main.bicep"
+            echo "engine=${ENGINE}"
+            echo "workload-name=$(jq -r .workloadName "${{ inputs.config-path }}")"
+            echo "environment=$(jq -r .environment "${{ inputs.config-path }}")"
+            echo "cost-center=$(jq -r .costCenter "${{ inputs.config-path }}")"
+            echo "owner=$(jq -r .owner "${{ inputs.config-path }}")"
+            echo "application-name=$(jq -r .applicationName "${{ inputs.config-path }}")"
+            echo "needs-native-credential=$(jq -r '.metadata.needsNativeCredential' resolved-params.json)"
+            echo "native-credential-reason=$(jq -r '.metadata.nativeCredentialReason' resolved-params.json)"
+            echo "native-credential-access-type=$(jq -r '.metadata.nativeCredentialAccessType' resolved-params.json)"
+            echo "native-credential-app-principal-id=$(jq -r '.metadata.nativeCredentialAppPrincipalId' resolved-params.json)"
+            echo "native-credential-human-group-id=$(jq -r '.metadata.nativeCredentialHumanGroupId' resolved-params.json)"
+            echo "native-credential-human-group-name=$(jq -r '.metadata.nativeCredentialHumanGroupName' resolved-params.json)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Azure login (OIDC)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ inputs.client-id }}
+          tenant-id: ${{ inputs.tenant-id }}
+          subscription-id: ${{ inputs.subscription-id }}
+
+      - name: What-if (always runs — the real plan for review)
+        uses: azure/cli@v3
+        with:
+          inlineScript: |
+            az deployment group what-if \
+              --resource-group "${{ inputs.resource-group }}" \
+              --template-file "${{ steps.resolve.outputs.template-file }}" \
+              --parameters @resolved-params.json
+
+      - name: Deploy (merge to main only)
+        id: deploy
+        if: inputs.deploy
+        uses: azure/cli@v3
+        with:
+          inlineScript: |
+            az deployment group create \
+              --resource-group "${{ inputs.resource-group }}" \
+              --template-file "${{ steps.resolve.outputs.template-file }}" \
+              --parameters @resolved-params.json \
+              --query "{serverId: properties.outputs.serverId.value, databaseName: properties.outputs.databaseName.value}" \
+              -o json > db-outputs.json
+            echo "server-id=$(jq -r .serverId db-outputs.json)" >> "$GITHUB_OUTPUT"
+            echo "database-name=$(jq -r .databaseName db-outputs.json)" >> "$GITHUB_OUTPUT"
+
+  alerts:
+    needs: resolve-and-plan
+    if: inputs.deploy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout pike-platform (alert modules)
+        uses: actions/checkout@v7
+        with:
+          repository: PikeElectric/pike-platform
+          ref: ${{ inputs.platform-ref }}
+          path: platform
+
+      - name: Azure login (OIDC)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ inputs.client-id }}
+          tenant-id: ${{ inputs.tenant-id }}
+          subscription-id: ${{ inputs.subscription-id }}
+
+      - name: Resolve alert target (database resource for sql-database, server resource for postgresql-flexible-server) and its region
+        id: target
+        uses: azure/cli@v3
+        with:
+          inlineScript: |
+            if [ "${{ needs.resolve-and-plan.outputs.engine }}" = "sql-database" ]; then
+              echo "resource-id=${{ needs.resolve-and-plan.outputs.server-id }}/databases/${{ needs.resolve-and-plan.outputs.database-name }}" >> "$GITHUB_OUTPUT"
+            else
+              echo "resource-id=${{ needs.resolve-and-plan.outputs.server-id }}" >> "$GITHUB_OUTPUT"
+            fi
+            echo "location=$(az group show --name '${{ inputs.resource-group }}' --query location -o tsv)" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy action group (idempotent)
+        id: ag
+        uses: azure/cli@v3
+        with:
+          inlineScript: |
+            az deployment group create \
+              --resource-group "${{ inputs.resource-group }}" \
+              --template-file platform/modules/action-group/main.bicep \
+              --parameters workloadName="${{ needs.resolve-and-plan.outputs.workload-name }}" \
+                environment="${{ needs.resolve-and-plan.outputs.environment }}" \
+                emailAddresses='${{ inputs.notification-emails }}' \
+                costCenter="${{ needs.resolve-and-plan.outputs.cost-center }}" \
+                owner="${{ needs.resolve-and-plan.outputs.owner }}" \
+                applicationName="${{ needs.resolve-and-plan.outputs.application-name }}" \
+              --query "properties.outputs.actionGroupId.value" -o tsv > ag-id.txt
+            echo "id=$(cat ag-id.txt)" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy alerts (storage, CPU, connection exhaustion)
+        uses: azure/cli@v3
+        with:
+          inlineScript: |
+            az deployment group create \
+              --resource-group "${{ inputs.resource-group }}" \
+              --template-file platform/modules/alerts-database/main.bicep \
+              --parameters workloadName="${{ needs.resolve-and-plan.outputs.workload-name }}" \
+                environment="${{ needs.resolve-and-plan.outputs.environment }}" \
+                engine="${{ needs.resolve-and-plan.outputs.engine }}" \
+                targetResourceId="${{ steps.target.outputs.resource-id }}" \
+                targetLocation="${{ steps.target.outputs.location }}" \
+                actionGroupId="${{ steps.ag.outputs.id }}" \
+                costCenter="${{ needs.resolve-and-plan.outputs.cost-center }}" \
+                owner="${{ needs.resolve-and-plan.outputs.owner }}" \
+                applicationName="${{ needs.resolve-and-plan.outputs.application-name }}"
+
+  native-credential-exception:
+    # E17 (GAPS.md #41): only runs for a resolved nativeCredentialException
+    # (postgresql-flexible-server only — see resolve-request.sh). This
+    # is the one piece Bicep genuinely cannot do: a native Postgres
+    # ROLE isn't an ARM resource at all, only a SQL-level object, so it
+    # has to be created via a real connection after the server exists.
+    needs: resolve-and-plan
+    if: inputs.deploy && needs.resolve-and-plan.outputs.needs-native-credential == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Azure login (OIDC)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ inputs.client-id }}
+          tenant-id: ${{ inputs.tenant-id }}
+          subscription-id: ${{ inputs.subscription-id }}
+
+      - name: Install postgresql-client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Generate password and create the native role
+        id: create-role
+        run: |
+          # Real prerequisite, not glossed over: this step connects as
+          # the workflow's own OIDC identity via an Entra access token
+          # — that identity must already be a member of the server's
+          # Entra admin group (entra-admin-group-id/-name) for CREATE
+          # ROLE to succeed. This workflow cannot grant itself that
+          # membership; it's a one-time platform-team setup, same class
+          # of prerequisite as build-deploy's AcrPull grant.
+          SERVER_NAME=$(basename "${{ needs.resolve-and-plan.outputs.server-id }}")
+          SERVER_FQDN="${SERVER_NAME}.postgres.database.azure.com"
+          ROLE_NAME="${{ needs.resolve-and-plan.outputs.workload-name }}_app"
+          PASSWORD=$(openssl rand -base64 32 | tr -dc 'A-Za-z0-9' | head -c 32)
+          echo "::add-mask::${PASSWORD}"
+
+          PG_TOKEN=$(az account get-access-token --resource-type oss-rdbms --query accessToken -o tsv)
+          export PGPASSWORD="$PG_TOKEN"
+          PG_USER=$(az account show --query user.name -o tsv)
+          CONN="host=${SERVER_FQDN} port=5432 dbname=${{ needs.resolve-and-plan.outputs.database-name }} user=${PG_USER} sslmode=require"
+
+          psql "$CONN" -v ON_ERROR_STOP=1 -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '${ROLE_NAME}') THEN CREATE ROLE ${ROLE_NAME} WITH LOGIN PASSWORD '${PASSWORD}'; ELSE ALTER ROLE ${ROLE_NAME} WITH LOGIN PASSWORD '${PASSWORD}'; END IF; END \$\$;"
+
+          echo "password=${PASSWORD}" >> "$GITHUB_OUTPUT"
+          echo "role-name=${ROLE_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Store password in Key Vault (90-day native expiration — S17.5, not a silently-permanent secret)
+        id: store
+        run: |
+          SECRET_NAME="${{ needs.resolve-and-plan.outputs.workload-name }}-db-native-credential"
+          EXPIRES=$(date -u -d "+90 days" +%Y-%m-%dT%H:%M:%SZ)
+          az keyvault secret set \
+            --vault-name "${{ inputs.key-vault-name }}" \
+            --name "$SECRET_NAME" \
+            --value "${{ steps.create-role.outputs.password }}" \
+            --expires "$EXPIRES" \
+            -o none
+          echo "secret-name=$SECRET_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Grant Key Vault Secrets User on this specific secret only — never vault-wide
+        run: |
+          VAULT_ID=$(az keyvault show --name "${{ inputs.key-vault-name }}" --query id -o tsv)
+          ACCESS_TYPE="${{ needs.resolve-and-plan.outputs.native-credential-access-type }}"
+          if [ "$ACCESS_TYPE" = "app" ] || [ "$ACCESS_TYPE" = "both" ]; then
+            az role assignment create \
+              --assignee-object-id "${{ needs.resolve-and-plan.outputs.native-credential-app-principal-id }}" \
+              --assignee-principal-type ServicePrincipal \
+              --role "Key Vault Secrets User" \
+              --scope "${VAULT_ID}/secrets/${{ steps.store.outputs.secret-name }}"
+          fi
+          if [ "$ACCESS_TYPE" = "human" ] || [ "$ACCESS_TYPE" = "both" ]; then
+            az role assignment create \
+              --assignee-object-id "${{ needs.resolve-and-plan.outputs.native-credential-human-group-id }}" \
+              --assignee-principal-type Group \
+              --role "Key Vault Secrets User" \
+              --scope "${VAULT_ID}/secrets/${{ steps.store.outputs.secret-name }}"
+          fi

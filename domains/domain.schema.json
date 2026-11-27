@@ -1,0 +1,189 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Domain topology",
+  "description": "Where a domain's app workloads go, per tier: subscription, stage, the shared platform pieces they attach to, and the units they depend on. The only per-domain topology source (plan F5); pieces every domain in a band shares are in platform/<band>.json. Every resource, subscription and unit named here must be declared by a unit in the repo (platform-mcp/tests/test_topology.py). Cloud-team owned (CODEOWNERS). Read by ci/units/generate-from-request.sh, so app teams never supply these IDs (ADR-0012). A tier missing here can't be requested yet.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["domain", "githubOrg", "githubOrgId", "tiers"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "generatedFrom": { "type": "string", "pattern": "^domain-requests/[a-z0-9-]+\\.json$", "description": "Set on a domain file rendered from a domain request (new-domain plan B-1): the request it comes from. Change the request and regenerate, never this file. Absent on hand-written domain files (Field Services, MDM)." },
+    "domain": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*[a-z0-9]$", "description": "Must match the file name and the workloads/<domain>/ folder." },
+    "githubOrg": { "type": "string" },
+    "githubOrgId": { "type": "string", "pattern": "^[0-9]+$" },
+    "onboarding": {
+      "type": "object",
+      "description": "Present when the generator renders each new non-prod unit's grant instance (modules/iac-deploy-workloads-nonprod-rg-grant/instances/<unit>.bicepparam) and its line in ci/units/granted-nonprod-units.txt. Every non-prod tier then needs its own onboarding block. Without it, new units wait for a hand-made grant.",
+      "additionalProperties": false,
+      "required": ["deployPrincipalId", "planPrincipalId", "grantorRoleGuid", "whatIfOperatorRoleGuid"],
+      "properties": {
+        "deployPrincipalId": { "$ref": "#/$defs/guid", "description": "id-iac-deploy-workloads-nonprod's principal ID." },
+        "planPrincipalId": { "$ref": "#/$defs/guid", "description": "id-iac-plan-main's principal ID." },
+        "grantorRoleGuid": { "$ref": "#/$defs/guid", "description": "Pike IaC Deploy RBAC Grantor (modules/iac-deploy-rbac-grantor-role)." },
+        "whatIfOperatorRoleGuid": { "$ref": "#/$defs/guid", "description": "Pike IaC What-If Operator (modules/iac-whatif-operator-role)." },
+        "networkJoinerRoleGuid": { "$ref": "#/$defs/guid", "description": "Pike IaC Deploy Network Joiner (modules/iac-deploy-network-joiner-role). Needed for a database request: its unit's grant gives the deploy identity this role on the tier's Postgres subnet VNet, which the domain's onboarding-grant instance (modules/iac-onboard-nonprod-grant, vnetJoins) must allow." },
+        "deploymentRecordsRoleGuid": { "$ref": "#/$defs/guid", "description": "Pike IaC Deploy Deployment Records (modules/iac-deploy-deployment-records-role). Needed for a storage request: its unit's grant gives the deploy identity this role on the storage account's resource group, for the cross-resource-group module's deployment record." },
+        "blobContainersRoleGuid": { "$ref": "#/$defs/guid", "description": "Pike IaC Deploy Blob Containers (modules/iac-deploy-blob-containers-role). Needed for a storage request: its unit's grant gives the deploy identity this role on the tier's storage account, so the unit can create its containers there." },
+        "developerRead": { "type": "boolean", "description": "true once the domain's onboarding-grant instance (modules/iac-onboard-nonprod-grant, developerWorkspaces) lets the onboarding identity assign Reader and Log Analytics Reader to a group, with every non-prod tier's workspace listed. Needed for a request's developers section: its non-prod units' grants give that group Reader on the app resource group and Log Analytics Reader on the tier's workspace. Absent or false: a request with developers is blocked (cloud-team setup)." },
+        "repoNamePrefix": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$", "description": "Optional. New app repos in this domain (.github/workflows/repo-request.yml) must start with it." }
+      }
+    },
+    "bands": {
+      "type": "object",
+      "description": "The domain's pieces per band (stage) that aren't a requestable tier: its subscription, and for the band's databases its virtual networks. A band with no tier here still can't take workload requests. Read by the MCP (describe_domain, and database checks: no virtual network means blocked) and by golden-paths/new-service/domain-config.py. Band-wide pieces every domain shares are in platform/<band>.json.",
+      "additionalProperties": false,
+      "properties": {
+        "nonprod": { "$ref": "#/$defs/band" },
+        "prod": { "$ref": "#/$defs/band" }
+      }
+    },
+    "tiers": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dev": { "$ref": "#/$defs/tier" },
+        "qa": { "$ref": "#/$defs/tier" },
+        "uat": { "$ref": "#/$defs/tier" },
+        "prod": { "$ref": "#/$defs/tier" }
+      }
+    }
+  },
+  "$defs": {
+    "tier": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stage", "subscriptionId", "dependsOn", "logAnalyticsWorkspaceId", "sharedAcrName",
+        "sharedAcrResourceGroupName", "containerAppsEnvironmentName", "containerAppsEnvironmentResourceGroupName"
+      ],
+      "properties": {
+        "stage": { "enum": ["nonprod", "prod"] },
+        "subscriptionId": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+        "dependsOn": { "type": "array", "items": { "type": "string" } },
+        "logAnalyticsWorkspaceId": { "type": "string", "pattern": "^/subscriptions/" },
+        "sharedAcrName": { "type": "string" },
+        "sharedAcrResourceGroupName": { "type": "string" },
+        "containerAppsEnvironmentName": { "type": "string" },
+        "containerAppsEnvironmentResourceGroupName": { "type": "string" },
+        "onboarding": {
+          "type": "object",
+          "description": "Where a new unit's resource group goes, and the live names of the tier's shared RBAC Grantor assignments, which every unit's grant instance names so deploying one adopts them instead of failing RoleAssignmentExists.",
+          "additionalProperties": false,
+          "required": ["resourceGroupLocation"],
+          "oneOf": [
+            { "required": ["registryGrantorAssignmentName", "environmentGrantorAssignmentName"], "not": { "required": ["sharedGrantsBy"] } },
+            { "required": ["sharedGrantsBy"], "not": { "anyOf": [{ "required": ["registryGrantorAssignmentName"] }, { "required": ["environmentGrantorAssignmentName"] }] } }
+          ],
+          "properties": {
+            "resourceGroupLocation": { "type": "string", "pattern": "^[a-z0-9]+$", "description": "Where the grant instance creates a new unit's resource group." },
+            "registryGrantorAssignmentName": { "$ref": "#/$defs/guid", "description": "The Grantor on sharedAcrResourceGroupName (AcrPull, AcrPush)." },
+            "environmentGrantorAssignmentName": { "$ref": "#/$defs/guid", "description": "The Grantor on containerAppsEnvironmentResourceGroupName (Container Apps Contributor)." },
+            "sharedGrantsBy": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*[a-z0-9]$", "description": "Instead of the two assignment names: the unit whose hand-written grant instance (modules/iac-deploy-workloads-nonprod-rg-grant/instances/<unit>.bicepparam) owns the tier's shared-RG grants for the deploy identity: the Grantor on the registry and environment resource groups and the Network Joiner on the registry's VNet. Rendered instances then grant only on their own resource group, so they never redeploy that unit's assignments with a smaller allowlist (MDM dev: rg-mdm-dev's Grantor is both its app-RG Grantor and the environment's, Joel 2026-11-24). The engine checks that instance allows what a request needs." }
+          }
+        },
+        "prodGrant": {
+          "type": "object",
+          "description": "Prod tiers only. Present when the generator renders each prod unit's grant instance (modules/iac-deploy-workloads-prod-rg-grant/instances/<unit>.bicepparam) and its line in the generated block of ci/units/granted-prod-units.txt. The roles and the plan identity come from the domain's onboarding block. The instance is never applied by a pipeline: a cloud team lead applies it by hand before the first prod/ tag that includes the unit (ADR-0008 decision C; docs/runbooks/pipeline-identities.md, \"Grant a prod workload RG\"). Without it, prod units render with no grant instance and wait for a hand-written one, as pdf-extractor's did.",
+          "additionalProperties": false,
+          "required": ["deployPrincipalId", "resourceGroupLocation"],
+          "properties": {
+            "deployPrincipalId": { "$ref": "#/$defs/guid", "description": "id-iac-deploy-workloads-prod's principal ID (modules/iac-deploy-workloads-prod-identity)." },
+            "resourceGroupLocation": { "type": "string", "pattern": "^[a-z0-9]+$", "description": "Where the grant instance creates a new prod unit's resource group." }
+          }
+        },
+        "keyVault": {
+          "type": "object",
+          "description": "Prod tiers only: where each app vault's private endpoint goes (modules/app-platform-stack keyVaultPrivateEndpointSubnetId and keyVaultPrivateDnsZoneId; docs/plans/prod-vault-private-endpoint.md). Prod vaults have public network access disabled, so a prod tier without it is blocked. The subnet's VNet must be in containerAppsEnvironmentResourceGroupName, where the prod grant gives the deploy identity the VNet join.",
+          "additionalProperties": false,
+          "required": ["privateEndpointSubnetId", "privateDnsZoneId"],
+          "properties": {
+            "privateEndpointSubnetId": { "type": "string", "pattern": "^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\\.Network/virtualNetworks/[^/]+/subnets/[^/]+$" },
+            "privateDnsZoneId": { "type": "string", "pattern": "^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\\.Network/privateDnsZones/privatelink\\.vaultcore\\.azure\\.net$", "description": "The vault zone the hub resolves from, not a spoke's duplicate (PV D1)." }
+          }
+        },
+        "secretsOfficers": {
+          "type": "array",
+          "description": "Prod tiers only: the Entra group(s) given Key Vault Secrets Officer on every app vault in this tier, in place of the request's own secretsOfficers (which are non-prod people or groups). Prod's group has no standing members; people activate it just in time to seed secrets.",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "objectId"],
+            "properties": {
+              "name": { "type": "string" },
+              "objectId": { "$ref": "#/$defs/guid" }
+            }
+          }
+        },
+        "postgres": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["delegatedSubnetId", "privateDnsZoneId"],
+          "description": "Where a request's Postgres Flexible Server goes in this tier (plan P3): a subnet delegated to Microsoft.DBforPostgreSQL/flexibleServers in the domain's VNet, and the private DNS zone it registers in (the hub's, linked to that VNet). Add it only once the workloads deploy identity can join the subnet's VNet and the zone; without it, a database request for this tier is blocked.",
+          "properties": {
+            "delegatedSubnetId": { "type": "string", "pattern": "^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\\.Network/virtualNetworks/[^/]+/subnets/[^/]+$" },
+            "privateDnsZoneId": { "type": "string", "pattern": "^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\\.Network/privateDnsZones/privatelink\\.postgres\\.database\\.azure\\.com$" },
+            "availabilityZone": { "type": "integer", "enum": [1, 2, 3], "description": "Availability zone new servers in this tier are pinned to (modules/postgresql-flexible-server availabilityZone). Zone numbers are per subscription. Omitted (the usual case): Azure chooses. Not a fix for SkuNotAvailable on Burstable in East US 2, which every zone refuses (GAPS.md #196). A server's zone is fixed at creation, so changing it later doesn't move an existing server." }
+          }
+        },
+        "serviceBus": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["namespaceName", "resourceGroupName"],
+          "description": "The tier's Service Bus namespace (modules/service-bus, in a cloud-team unit), in this tier's subscription. Requests' messaging sections add their queues, topics and grants to it from their own unit (plan A4, G1). Add it only once the namespace is deployed and the workloads deploy identity holds its namespace-scoped grant; without it, a messaging request for this tier is blocked.",
+          "properties": {
+            "namespaceName": { "type": "string", "pattern": "^sb-[a-z0-9-]+$" },
+            "resourceGroupName": { "type": "string" },
+            "profile": { "type": "string", "description": "The capabilities/messaging profile the namespace was built with, when it isn't the catalog's default for this tier's stage. A prod request needing more resilience than it delivers is refused, never raised (G4); changing it is checked by the creation-only guard." }
+          }
+        },
+        "storage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["accountName", "resourceGroupName"],
+          "description": "The tier's storage account (modules/app-storage, in a cloud-team unit), in this tier's subscription: one per domain and tier (decided 2026-11-03). Requests' storage sections add their containers and container-scoped grants to it from their own unit (plan S-3, G1). Add it only once the domain is storage-ready for this tier (the account deployed with its private endpoint, the blob zone linked to the domain's VNet, and the onboarding grant allowing the storage grant); without it, a storage request for this tier is blocked.",
+          "properties": {
+            "accountName": { "type": "string", "pattern": "^st[a-z0-9]{1,22}$" },
+            "resourceGroupName": { "type": "string" },
+            "profile": { "type": "string", "description": "The capabilities/storage profile the account was built with, when it isn't the catalog's default for this tier's stage. A prod request needing more resilience than it delivers is refused, never raised (G4); changing it is checked by the creation-only guard." }
+          }
+        },
+        "archive": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["accountName", "resourceGroupName"],
+          "description": "The tier's payload archive account (plan C2): modules/app-storage with retention set to its profile's, in a cloud-team unit, in this tier's subscription, separate from the storage account. One per domain and tier, because its lifecycle policy is account-wide and owned there. Requests' archive sections add a container each from their own unit. Add it only once the account is deployed with its private endpoint (the same blob zone link and onboarding grant as storage); without it, an archive request for this tier is blocked.",
+          "properties": {
+            "accountName": { "type": "string", "pattern": "^st[a-z0-9]{1,22}$" },
+            "resourceGroupName": { "type": "string" },
+            "profile": { "type": "string", "description": "The capabilities/payload-archive profile the account was built with, when it isn't the catalog's default for this tier's stage (e.g. nonprod-standard for a uat archive kept as long as prod). Its retention is what requests must ask for; dev and qa are always short." }
+          }
+        }
+      }
+    },
+    "band": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["subscriptionId"],
+      "properties": {
+        "subscriptionId": { "$ref": "#/$defs/guid" },
+        "resourceGroupName": { "type": "string", "description": "The band's domain platform resource group, where there's one that isn't a tier's." },
+        "logAnalyticsWorkspaceId": { "type": "string", "pattern": "^/subscriptions/", "description": "The band's workspace, where it isn't a tier's." },
+        "virtualNetworks": {
+          "type": "array",
+          "description": "The domain's virtual networks in this band, in this band's subscription. More than one only where the repo has codified more than one and none is chosen yet.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "resourceGroupName"],
+            "properties": {
+              "name": { "type": "string" },
+              "resourceGroupName": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "guid": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" }
+  }
+}

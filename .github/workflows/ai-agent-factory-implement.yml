@@ -1,0 +1,167 @@
+name: ai-agent-factory-implement
+
+# BACKLOG.md E22 (S22.5)/E23 (S23.5) — runs pike-ai-dev-factory's
+# orchestrator/implement.mts (a Sandcastle-based sandbox/branch/commit/PR
+# orchestrator, replacing golden-paths/ai-agent-factory/
+# implement-request.sh's manual git checkout/commit/push) under
+# modules/ai-agent-factory-identity's dedicated UAMI (S22.6), not this
+# session's or any human's own standing Azure credentials. This is the
+# whole reason S22.6 exists: a UAMI can only authenticate via GitHub
+# Actions OIDC exchange, not from an arbitrary local shell, so this
+# workflow is what actually makes that identity usable rather than
+# deployed-but-idle.
+#
+# Two modes, matching implement.mts's own default-safe convention: no
+# --apply (the default) runs the real what-if plan only, no deployment,
+# no PR. --apply actually deploys and opens a real PR — a human still
+# reviews and merges it, this workflow never merges its own work.
+# implement.mts itself refuses --apply outright unless the ACTIVE
+# Azure identity is exactly modules/ai-agent-factory-identity's real
+# client ID (checked live against the AI_AGENT_FACTORY_CLIENT_ID repo
+# variable) — the azure/login step below is what makes that check
+# pass here, not a formality.
+#
+# Deliberately scoped to exactly what implement-request.sh already
+# hardcodes (Field Services - Non-Prod, rg-fieldservices-dev) — the
+# Sandcastle prompt (.sandcastle/prompt.md) is explicitly instructed to
+# read and follow that script's exact command sequence, not invent one.
+#
+# F4 (BACKLOG.md multi-repo plan) — implement.mts's own orchestrator code
+# moved to the standalone pike-ai-dev-factory repo (story A1); this repo's
+# own ai-dev-factory/ is now the stale pre-extraction copy, not what
+# actually runs here. implement.mts itself already clones its own pinned
+# pike-platform checkout (resolvePlatformRepoCheckout()) and operates
+# entirely inside that -- this workflow's own `actions/checkout@v7` below
+# is kept only because `.sandcastle/Dockerfile` legitimately still lives
+# at this repo's own root (implement.mts is pike-platform-only by design,
+# unlike develop.mts -- it never needed its own copy of that file). What
+# this workflow actually needed and didn't have: a checkout of
+# pike-ai-dev-factory itself (for the orchestrator code to run), and a
+# real credential that can check that *separate* repo out -- the default
+# ephemeral GITHUB_TOKEN is scoped to this repo only. Both fixed below via
+# a dedicated GitHub App (`AI_DEV_FACTORY_APP_ID`/
+# `AI_DEV_FACTORY_APP_PRIVATE_KEY`, installed on both repos -- see
+# GitHub-App-Registration-AI-Dev-Factory.md), narrowly scoped to Contents
+# + Pull requests only, not the broader Administration:write the existing
+# Repo Request App has.
+
+on:
+  workflow_dispatch:
+    inputs:
+      request_json:
+        description: "The structured request (golden-paths/ai-agent-factory/request-schema.json shape), as a JSON string"
+        required: true
+        type: string
+      apply:
+        description: "Actually deploy + open a real PR. False (the default) runs what-if only."
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  id-token: write
+  contents: write
+  pull-requests: write
+  # NOT `actions: read` -- tried that first (same fix as CodeQL's
+  # upload-sarif needing it), but it does nothing here: found live,
+  # 2026-09-25, that the ephemeral GITHUB_TOKEN cannot read repo
+  # Actions *variables* via the API at all, regardless of declared
+  # permissions (there is no "variables" scope among GITHUB_TOKEN's
+  # grantable permissions). The real fix is passing
+  # AI_AGENT_FACTORY_CLIENT_ID in as an env var below, resolved
+  # directly from `vars.*` by the Actions runtime itself -- no API
+  # call, no permission needed.
+
+jobs:
+  implement:
+    runs-on: ubuntu-latest
+    steps:
+      # This repo (pike-platform), for .sandcastle/Dockerfile only --
+      # implement.mts clones its own pinned pike-platform checkout
+      # separately (resolvePlatformRepoCheckout()) and never reads this
+      # checkout for anything else.
+      - uses: actions/checkout@v7
+
+      - name: Mint a GitHub App installation token (Contents + PRs only, not github.token)
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.AI_DEV_FACTORY_APP_ID }}
+          private-key: ${{ secrets.AI_DEV_FACTORY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: pike-platform,pike-ai-dev-factory
+
+      - name: Check out pike-ai-dev-factory (orchestrator/implement.mts itself)
+        uses: actions/checkout@v7
+        with:
+          repository: PikeElectric/pike-ai-dev-factory
+          token: ${{ steps.app-token.outputs.token }}
+          path: pike-ai-dev-factory
+
+      - name: Azure login (OIDC) — modules/ai-agent-factory-identity, not a human identity
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AI_AGENT_FACTORY_CLIENT_ID }}
+          tenant-id: "9fbce44f-d64c-4f7e-bbe0-19479c36278b"
+          subscription-id: "03614ca2-2e7d-4eb7-b2ec-293e243f9dc3"
+          # Tenant/subscription hardcoded rather than read from a
+          # generic vars.* — this workflow only ever targets Field
+          # Services - Non-Prod, matching implement-request.sh's own
+          # hardcoding of the same values for the same reason.
+
+      - name: Configure git identity for the commit the sandboxed agent makes
+        run: |
+          git config --global user.name "AI Development Factory"
+          git config --global user.email "ai-development-factory@users.noreply.github.com"
+          # Sandcastle reads this host git config and propagates it
+          # into the sandbox automatically (confirmed live, 2026-09-25)
+          # -- no separate git-identity step needed inside the container.
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Install orchestrator dependencies
+        working-directory: pike-ai-dev-factory/orchestrator
+        run: npm install
+
+      - name: Build the Sandcastle sandbox image
+        run: node pike-ai-dev-factory/orchestrator/node_modules/.bin/sandcastle docker build-image --dockerfile .sandcastle/Dockerfile
+
+      - name: Run the Sandcastle orchestrator
+        id: implement
+        env:
+          # The App's installation token, not the ephemeral github.token --
+          # implement.mts's own git push/gh pr create need to act as the
+          # App (Contents + Pull requests only), not whatever the default
+          # GITHUB_TOKEN happens to be scoped to.
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          AI_AGENT_FACTORY_CLIENT_ID: ${{ vars.AI_AGENT_FACTORY_CLIENT_ID }}
+        run: |
+          echo "ANTHROPIC_API_KEY=${{ secrets.ANTHROPIC_API_KEY }}" > .sandcastle/.env
+          echo '${{ inputs.request_json }}' > /tmp/request.json
+          set +e
+          if [ "${{ inputs.apply }}" = "true" ]; then
+            node pike-ai-dev-factory/orchestrator/node_modules/.bin/tsx pike-ai-dev-factory/orchestrator/implement.mts /tmp/request.json --apply > /tmp/result.log 2>&1
+          else
+            node pike-ai-dev-factory/orchestrator/node_modules/.bin/tsx pike-ai-dev-factory/orchestrator/implement.mts /tmp/request.json > /tmp/result.log 2>&1
+          fi
+          EXIT_CODE=$?
+          set -e
+          rm -f .sandcastle/.env
+          cat /tmp/result.log
+          exit $EXIT_CODE
+
+      # Uploaded regardless of success/failure -- a human checking the
+      # run needs the real result either way. This is a plain log
+      # (implement.mts prints human-readable progress, not a JSON
+      # envelope like implement-request.sh did) -- scraping this
+      # workflow's own UI logs would work too, but a real file survives
+      # log retention/formatting changes.
+      - name: Upload result log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: result
+          path: /tmp/result.log
+          if-no-files-found: warn

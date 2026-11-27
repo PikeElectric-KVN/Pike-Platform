@@ -1,0 +1,37 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "engine"
+  ],
+  "description": "A Postgres Flexible Server for the workload, in its own unit for each environment (plan P3, capabilities/postgresql-flexible-server), with one database named <workload>-db. Entra ID only, no public access, in the domain tier's delegated subnet. Its Entra admin is a migrate identity, id-migrate-<component>-<env>, which trusts only the app repo's `migrate` GitHub environment: schema changes run from there, and neither the app nor any person holds server admin. The subnet, DNS zone and size come from the platform; there are no admin, network, SKU, password or high-availability fields. Extensions the app creates are asked for in `extensions`.",
+  "properties": {
+    "engine": {
+      "enum": [
+        "postgresql-flexible-server"
+      ],
+      "description": "The database engine. Only postgresql-flexible-server for now; Azure SQL Database through a request isn't built yet."
+    },
+    "profile": {
+      "enum": [
+        "dev-small",
+        "dev-general-purpose",
+        "prod-standard"
+      ],
+      "description": "A catalog profile (get_capabilities, database engines). Leave it out for the default: dev-small in non-prod. dev-general-purpose is the non-prod fallback for a subscription where Azure won't place Burstable servers. prod-standard is prod's."
+    },
+    "extensions": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "citext",
+          "pg_trgm",
+          "pgcrypto",
+          "uuid-ossp"
+        ]
+      },
+      "description": "Postgres extensions the app's migrations create (CREATE EXTENSION). Azure lets a database user create only the extensions on the server's azure.extensions allow-list, which is empty unless set here. Only these are offered; the cloud team adds to the list. Leave it out for none."
+    }
+  }
+}

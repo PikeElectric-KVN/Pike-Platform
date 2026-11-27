@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "boomi-avd-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "boomi-avd-prod-rg-boomi-avd-management-eastus",
+  "resourceGroup": "rg-boomi-avd-management-eastus",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "98bdf859-bf8c-4d7f-84ca-b55c2f04ea91"
+}

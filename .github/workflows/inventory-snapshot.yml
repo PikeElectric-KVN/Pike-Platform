@@ -1,0 +1,72 @@
+name: inventory-snapshot
+
+# ADR-0007 Phase 4a: a weekly, read-only Resource Graph snapshot of the
+# tenant (ci/inventory/snapshot.sh), published as a workflow artifact. It
+# tells adoption, and the AI Development Factory (which has no Azure access
+# by design), what exists to codify. Diffing two snapshots shows what changed
+# outside the pipeline.
+#
+# OFF until the read-only plan identity exists (ADR-0008 id-iac-plan-main:
+# Reader + What-If Operator, federated to the `plan` environment). Turn it on
+# with repo variables INVENTORY_ENABLED=true and AZURE_PLAN_CLIENT_ID.
+# Optional: INVENTORY_MANAGEMENT_GROUP to limit to one management group's
+# subtree.
+#
+# Artifact, not a commit, on purpose: a map of the tenant is sensitive, and
+# committing it makes it visible to everyone with repo read access. Whether
+# snapshots should also be committed (e.g. to inventory/) is an open
+# decision; see ci/inventory/README.md.
+#
+# workflow_dispatch is allowed here, unlike deploy workflows: this job only
+# reads, and takes no inputs.
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"   # Mondays 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: inventory-snapshot
+  cancel-in-progress: false
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    if: vars.INVENTORY_ENABLED == 'true'
+    environment: plan
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Azure login (OIDC, read-only plan identity)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_PLAN_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - name: Install the Resource Graph CLI extension
+        run: az extension add --name resource-graph --upgrade --only-show-errors
+      - name: Take snapshot
+        env:
+          MG: ${{ vars.INVENTORY_MANAGEMENT_GROUP }}
+        run: |
+          args=(--out inventory-snapshot)
+          [ -n "$MG" ] && args+=(--management-group "$MG")
+          bash ci/inventory/snapshot.sh "${args[@]}"
+          {
+            echo "### Inventory snapshot"
+            echo ""
+            echo '```json'
+            jq . inventory-snapshot/summary.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload snapshot
+        uses: actions/upload-artifact@v7
+        with:
+          name: inventory-snapshot-${{ github.run_id }}
+          path: inventory-snapshot/
+          retention-days: 90

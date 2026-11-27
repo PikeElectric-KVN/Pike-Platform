@@ -1,0 +1,591 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pike Platform — Demo Assistant</title>
+<style>
+  :root {
+    --bg: #0b0e14;
+    --panel: #131722;
+    --border: #232838;
+    --text: #e6e9f0;
+    --muted: #8a90a3;
+    --accent: #4f8cff;
+    --user-bubble: #1b2436;
+    --assistant-bubble: #17304a;
+    --log-bg: #0e1220;
+    --ok: #3ecf8e;
+    --err: #ff5c5c;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+  header {
+    padding: 16px 24px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+  }
+  header h1 { font-size: 16px; margin: 0; font-weight: 600; }
+  header span { color: var(--muted); font-size: 13px; }
+  main {
+    flex: 1;
+    display: flex;
+    overflow: hidden;
+  }
+  #chat-col, #log-col {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  #chat-col { border-right: 1px solid var(--border); }
+  .col-title {
+    padding: 10px 16px;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    border-bottom: 1px solid var(--border);
+  }
+  #messages, #activity {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .bubble {
+    max-width: 85%;
+    padding: 10px 14px;
+    border-radius: 10px;
+    line-height: 1.4;
+    white-space: pre-wrap;
+    font-size: 14px;
+  }
+  .bubble.user { align-self: flex-end; background: var(--user-bubble); }
+  .bubble.assistant { align-self: flex-start; background: var(--assistant-bubble); }
+  .bubble.pending { color: var(--muted); font-style: italic; }
+
+  .chat-card {
+    align-self: flex-start;
+    max-width: 85%;
+    width: 320px;
+    background: var(--assistant-bubble);
+    border-radius: 10px;
+    overflow: hidden;
+  }
+  .chat-card-head {
+    padding: 12px 14px;
+    border-left: 3px solid var(--muted);
+  }
+  .chat-card.success .chat-card-head { border-left-color: var(--ok); }
+  .chat-card.error .chat-card-head { border-left-color: var(--err); }
+  .chat-card.info .chat-card-head { border-left-color: var(--accent); }
+  .chat-card-title-row { display: flex; align-items: center; gap: 8px; }
+  .chat-card-icon { font-size: 15px; }
+  .chat-card.success .chat-card-icon { color: var(--ok); }
+  .chat-card.error .chat-card-icon { color: var(--err); }
+  .chat-card.info .chat-card-icon { color: var(--accent); }
+  .chat-card-title { font-size: 14px; font-weight: 600; }
+  .chat-card-badge {
+    margin-left: auto;
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 6px;
+    white-space: nowrap;
+  }
+  .chat-card.success .chat-card-badge { background: #123423; color: var(--ok); }
+  .chat-card.info .chat-card-badge { background: #1a2a42; color: var(--accent); }
+  .chat-card-message {
+    font-size: 12.5px;
+    color: #c7cbd6;
+    margin-top: 6px;
+    line-height: 1.4;
+  }
+  .chat-card-fields {
+    border-top: 1px solid var(--border);
+    padding: 10px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 12.5px;
+  }
+  .chat-card-field { display: flex; justify-content: space-between; gap: 12px; }
+  .chat-card-field-label { color: var(--muted); flex-shrink: 0; }
+  .chat-card-field-value { font-family: "SF Mono", Menlo, monospace; text-align: right; word-break: break-all; }
+
+  .progress-card {
+    align-self: flex-start;
+    max-width: 85%;
+    width: 320px;
+    background: var(--assistant-bubble);
+    border-radius: 10px;
+    padding: 12px 14px;
+  }
+  .progress-card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .progress-spinner {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 2px solid var(--accent);
+    border-top-color: transparent;
+    animation: spin 0.8s linear infinite;
+    flex-shrink: 0;
+  }
+  .progress-title { font-size: 13px; font-weight: 600; }
+  .progress-eta { margin-left: auto; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .progress-steps { display: flex; flex-direction: column; gap: 5px; }
+  .progress-step { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+  .progress-step-icon { width: 12px; text-align: center; flex-shrink: 0; }
+  .progress-step.done { color: var(--muted); }
+  .progress-step.done .progress-step-icon { color: var(--ok); }
+  .progress-step.running .progress-step-icon { color: var(--accent); }
+  .progress-step.pending { color: #5b6274; }
+  .activity-line {
+    font-family: "SF Mono", Menlo, monospace;
+    font-size: 12.5px;
+    background: var(--log-bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 10px;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .activity-line.error { border-color: var(--err); color: var(--err); }
+
+  #timeline-wrap {
+    border-bottom: 1px solid var(--border);
+    padding: 14px 16px;
+  }
+  #timeline-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-bottom: 10px;
+  }
+  #timeline-title { font-size: 13px; font-weight: 600; }
+  #timeline-eta { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  #timeline-eta.done { color: var(--ok); }
+  .step-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 7px 0;
+  }
+  .step-icon {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    margin-top: 1px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    border: 2px solid var(--border);
+  }
+  .step-row.pending .step-icon { border-color: var(--border); }
+  .step-row.running .step-icon {
+    border-color: var(--accent);
+    border-top-color: transparent;
+    animation: spin 0.8s linear infinite;
+  }
+  .step-row.done .step-icon { background: var(--ok); border-color: var(--ok); color: #08130e; }
+  .step-row.error .step-icon, .step-row.refused .step-icon { background: var(--err); border-color: var(--err); color: #200808; }
+  .step-row.skipped .step-icon { border-color: var(--border); opacity: 0.4; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .step-body { flex: 1; min-width: 0; }
+  .step-label { font-size: 13px; }
+  .step-row.pending .step-label { color: var(--muted); }
+  .step-row.skipped .step-label { color: var(--muted); text-decoration: line-through; }
+  .step-meta { font-size: 11.5px; color: var(--muted); margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .step-detail { font-size: 11.5px; margin-top: 2px; color: var(--muted); }
+  .step-row.error .step-detail, .step-row.refused .step-detail { color: var(--err); }
+  #raw-log-toggle {
+    font-size: 11.5px;
+    color: var(--muted);
+    cursor: pointer;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--border);
+    user-select: none;
+  }
+  #input-row {
+    display: flex;
+    gap: 8px;
+    padding: 14px 16px;
+    border-top: 1px solid var(--border);
+  }
+  #input-row input {
+    flex: 1;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    color: var(--text);
+    font-size: 14px;
+  }
+  #input-row button {
+    background: var(--accent);
+    border: none;
+    border-radius: 8px;
+    padding: 10px 18px;
+    color: white;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  #input-row button:disabled { opacity: 0.5; cursor: default; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Pike Platform — Demo Assistant</h1>
+  <span>Real Azure actions, narrated live. Nothing here is simulated.</span>
+</header>
+<main>
+  <div id="chat-col">
+    <div class="col-title">Conversation</div>
+    <div id="messages"></div>
+    <div id="input-row">
+      <input id="input" type="text" placeholder="e.g. Create a sandbox called 'Q4 Demo Sandbox' for me" autofocus>
+      <button id="send">Send</button>
+    </div>
+  </div>
+  <div id="log-col">
+    <div class="col-title">Live progress — what's happening right now</div>
+    <div id="timeline-wrap" style="display:none">
+      <div id="timeline-header">
+        <span id="timeline-title"></span>
+        <span id="timeline-eta"></span>
+      </div>
+      <div id="timeline"></div>
+    </div>
+    <div id="raw-log-toggle">▸ Show raw command output</div>
+    <div id="activity" style="display:none"></div>
+  </div>
+</main>
+<script>
+const messagesEl = document.getElementById("messages");
+const activityEl = document.getElementById("activity");
+const timelineWrap = document.getElementById("timeline-wrap");
+const timelineEl = document.getElementById("timeline");
+const timelineTitle = document.getElementById("timeline-title");
+const timelineEta = document.getElementById("timeline-eta");
+const rawLogToggle = document.getElementById("raw-log-toggle");
+const input = document.getElementById("input");
+const sendBtn = document.getElementById("send");
+
+let history = [];
+let seenLogCount = 0;
+let seenCardCount = 0;
+let etaTicker = null;
+
+const STEP_ICON = { pending: "", running: "", done: "✓", error: "✕", refused: "✕", skipped: "–" };
+const TOOL_TITLE = {
+  create_subscription: "Creating subscription",
+  propose_sandbox_decommission: "Checking sandbox for decommission",
+  confirm_and_execute_decommission: "Decommissioning sandbox",
+};
+
+function addBubble(role, text) {
+  const div = document.createElement("div");
+  div.className = "bubble " + role;
+  div.textContent = text;
+  messagesEl.appendChild(div);
+  messagesEl.scrollTop = messagesEl.scrollHeight;
+  return div;
+}
+
+function addChatCard(card) {
+  const div = document.createElement("div");
+  div.className = "chat-card " + card.type;
+
+  const head = document.createElement("div");
+  head.className = "chat-card-head";
+
+  const titleRow = document.createElement("div");
+  titleRow.className = "chat-card-title-row";
+  const icon = document.createElement("span");
+  icon.className = "chat-card-icon";
+  icon.textContent = card.type === "success" ? "✓" : card.type === "error" ? "✕" : "●";
+  const title = document.createElement("span");
+  title.className = "chat-card-title";
+  title.textContent = card.title || "";
+  titleRow.appendChild(icon);
+  titleRow.appendChild(title);
+  if (card.badge) {
+    const badge = document.createElement("span");
+    badge.className = "chat-card-badge";
+    badge.textContent = card.badge;
+    titleRow.appendChild(badge);
+  }
+  head.appendChild(titleRow);
+
+  if (card.message) {
+    const msg = document.createElement("div");
+    msg.className = "chat-card-message";
+    msg.textContent = card.message;
+    head.appendChild(msg);
+  }
+  div.appendChild(head);
+
+  if (card.fields && card.fields.length) {
+    const fields = document.createElement("div");
+    fields.className = "chat-card-fields";
+    for (const [label, value] of card.fields) {
+      const row = document.createElement("div");
+      row.className = "chat-card-field";
+      const l = document.createElement("span");
+      l.className = "chat-card-field-label";
+      l.textContent = label;
+      const v = document.createElement("span");
+      v.className = "chat-card-field-value";
+      v.textContent = value;
+      row.appendChild(l);
+      row.appendChild(v);
+      fields.appendChild(row);
+    }
+    div.appendChild(fields);
+  }
+
+  messagesEl.appendChild(div);
+  messagesEl.scrollTop = messagesEl.scrollHeight;
+  return div;
+}
+
+function renderProgressCard(el, steps) {
+  el.innerHTML = "";
+  const head = document.createElement("div");
+  head.className = "progress-card-head";
+  const spinner = document.createElement("div");
+  spinner.className = "progress-spinner";
+  const title = document.createElement("span");
+  title.className = "progress-title";
+  title.textContent = TOOL_TITLE[steps[0]?.tool] || "Working";
+  const eta = document.createElement("span");
+  eta.className = "progress-eta";
+  let totalRemaining = 0;
+  for (const s of steps) totalRemaining += computeRemaining(s);
+  eta.textContent = "~" + fmtDuration(totalRemaining) + " left";
+  head.appendChild(spinner);
+  head.appendChild(title);
+  head.appendChild(eta);
+
+  const list = document.createElement("div");
+  list.className = "progress-steps";
+  for (const s of steps) {
+    const row = document.createElement("div");
+    const cls = (s.status === "done" || s.status === "skipped") ? "done"
+      : s.status === "running" ? "running" : "pending";
+    row.className = "progress-step " + cls;
+    const icon = document.createElement("span");
+    icon.className = "progress-step-icon";
+    icon.textContent = cls === "done" ? "✓" : cls === "running" ? "●" : "·";
+    const label = document.createElement("span");
+    label.textContent = s.label;
+    row.appendChild(icon);
+    row.appendChild(label);
+    list.appendChild(row);
+  }
+
+  el.appendChild(head);
+  el.appendChild(list);
+}
+
+function addActivity(text) {
+  const div = document.createElement("div");
+  const isError = /error|failed|refused/i.test(text);
+  div.className = "activity-line" + (isError ? " error" : "");
+  div.textContent = text;
+  activityEl.appendChild(div);
+  activityEl.scrollTop = activityEl.scrollHeight;
+}
+
+function fmtDuration(seconds) {
+  seconds = Math.max(0, Math.round(seconds));
+  if (seconds < 60) return seconds + "s";
+  return Math.floor(seconds / 60) + "m " + (seconds % 60) + "s";
+}
+
+function computeRemaining(step) {
+  if (step.status === "done" || step.status === "error" || step.status === "refused" || step.status === "skipped") {
+    return 0;
+  }
+  if (step.status === "running" && step.started_at) {
+    const elapsed = Date.now() / 1000 - step.started_at;
+    return Math.max(step.estimate_seconds - elapsed, 0);
+  }
+  return step.estimate_seconds; // pending
+}
+
+function renderTimeline(steps) {
+  if (!steps || steps.length === 0) {
+    timelineWrap.style.display = "none";
+    return;
+  }
+  timelineWrap.style.display = "block";
+  timelineTitle.textContent = TOOL_TITLE[steps[0].tool] || "Working";
+
+  timelineEl.innerHTML = "";
+  let totalRemaining = 0;
+  let allSettled = true;
+  for (const step of steps) {
+    totalRemaining += computeRemaining(step);
+    if (step.status === "pending" || step.status === "running") allSettled = false;
+
+    const row = document.createElement("div");
+    row.className = "step-row " + step.status;
+
+    const icon = document.createElement("div");
+    icon.className = "step-icon";
+    icon.textContent = STEP_ICON[step.status] || "";
+
+    const body = document.createElement("div");
+    body.className = "step-body";
+    const label = document.createElement("div");
+    label.className = "step-label";
+    label.textContent = step.label;
+    body.appendChild(label);
+
+    const meta = document.createElement("div");
+    meta.className = "step-meta";
+    if (step.status === "running") {
+      meta.textContent = "in progress — usually ~" + fmtDuration(step.estimate_seconds);
+    } else if (step.status === "done" && step.started_at && step.ended_at) {
+      meta.textContent = "done in " + fmtDuration(step.ended_at - step.started_at);
+    } else if (step.status === "pending") {
+      meta.textContent = "waiting — usually ~" + fmtDuration(step.estimate_seconds);
+    }
+    body.appendChild(meta);
+
+    if (step.detail) {
+      const detail = document.createElement("div");
+      detail.className = "step-detail";
+      detail.textContent = step.detail;
+      body.appendChild(detail);
+    }
+
+    row.appendChild(icon);
+    row.appendChild(body);
+    timelineEl.appendChild(row);
+  }
+
+  if (allSettled) {
+    timelineEta.textContent = "Complete";
+    timelineEta.classList.add("done");
+  } else {
+    timelineEta.textContent = "~" + fmtDuration(totalRemaining) + " remaining (estimate)";
+    timelineEta.classList.remove("done");
+  }
+}
+
+let currentSteps = [];
+
+function startEtaTicker() {
+  if (etaTicker) return;
+  etaTicker = setInterval(() => renderTimeline(currentSteps), 1000);
+}
+
+function stopEtaTicker() {
+  clearInterval(etaTicker);
+  etaTicker = null;
+}
+
+rawLogToggle.addEventListener("click", () => {
+  const showing = activityEl.style.display !== "none";
+  activityEl.style.display = showing ? "none" : "flex";
+  rawLogToggle.textContent = (showing ? "▸" : "▾") + " Show raw command output";
+});
+
+async function poll(jobId, progressCardEl) {
+  const resp = await fetch("/status/" + jobId);
+  const job = await resp.json();
+
+  while (seenLogCount < job.log.length) {
+    addActivity(job.log[seenLogCount].message);
+    seenLogCount++;
+  }
+
+  currentSteps = job.steps || [];
+  renderTimeline(currentSteps);
+  const stepsActive = currentSteps.some((s) => s.status === "pending" || s.status === "running");
+  if (stepsActive) {
+    startEtaTicker();
+    if (progressCardEl && progressCardEl.isConnected) renderProgressCard(progressCardEl, currentSteps);
+  }
+
+  const cards = job.result_cards || [];
+  while (seenCardCount < cards.length) {
+    if (progressCardEl && progressCardEl.isConnected) {
+      progressCardEl.remove();
+      progressCardEl = null;
+    }
+    addChatCard(cards[seenCardCount]);
+    seenCardCount++;
+  }
+
+  if (job.done) {
+    stopEtaTicker();
+    renderTimeline(currentSteps);
+    if (progressCardEl && progressCardEl.isConnected) progressCardEl.remove();
+    if (job.final_text) addBubble("assistant", job.final_text);
+    history = job.messages || history;
+    sendBtn.disabled = false;
+    input.disabled = false;
+    input.focus();
+    return;
+  }
+
+  setTimeout(() => poll(jobId, progressCardEl), 700);
+}
+
+async function send() {
+  const text = input.value.trim();
+  if (!text) return;
+  addBubble("user", text);
+  input.value = "";
+  sendBtn.disabled = true;
+  input.disabled = true;
+  seenLogCount = 0;
+  seenCardCount = 0;
+  currentSteps = [];
+  stopEtaTicker();
+  timelineWrap.style.display = "none";
+  activityEl.innerHTML = "";
+
+  const progressCard = document.createElement("div");
+  progressCard.className = "progress-card";
+  progressCard.textContent = "Working...";
+  messagesEl.appendChild(progressCard);
+  messagesEl.scrollTop = messagesEl.scrollHeight;
+
+  const resp = await fetch("/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message: text, history: history }),
+  });
+  const data = await resp.json();
+  if (data.error) {
+    progressCard.remove();
+    addBubble("assistant", "Error: " + data.error);
+    sendBtn.disabled = false;
+    input.disabled = false;
+    return;
+  }
+  poll(data.job_id, progressCard);
+}
+
+sendBtn.addEventListener("click", send);
+input.addEventListener("keydown", (e) => { if (e.key === "Enter") send(); });
+</script>
+</body>
+</html>

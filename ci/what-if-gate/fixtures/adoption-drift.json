@@ -1,0 +1,17 @@
+{
+  "_fixture_note": "Synthetic. An existing resource whose code doesn't yet match live: a tag value differs and a property would be newly set. Allowed in managed mode (a normal intentional change), blocked in adoption mode (code must match reality first).",
+  "status": "Succeeded",
+  "error": null,
+  "changes": [
+    {
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-fixture/providers/Microsoft.Storage/storageAccounts/stlegacy001",
+      "changeType": "Modify",
+      "before": {}, "after": {},
+      "delta": [
+        {"path": "tags.Environment", "propertyChangeType": "Modify", "before": "Dev", "after": "dev", "children": null},
+        {"path": "properties.minimumTlsVersion", "propertyChangeType": "Create", "before": null, "after": "TLS1_2", "children": null}
+      ],
+      "unsupportedReason": null
+    }
+  ]
+}

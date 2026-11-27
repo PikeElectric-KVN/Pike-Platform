@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "kiran-sandbox-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "kiran-sandbox-prod-rg-identity",
+  "resourceGroup": "rg-identity",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "e631f338-0afb-4fc8-8046-8adb3b121302"
+}

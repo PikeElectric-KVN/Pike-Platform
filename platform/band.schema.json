@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Platform band",
+  "description": "Platform pieces every domain in a band (nonprod, prod) shares, so domain files (domains/<domain>.json) don't repeat them (plan F5). Lives at platform/<band>.json. Every resource named here must be declared by a unit in the repo (platform-mcp/tests/test_topology.py). Cloud-team owned (CODEOWNERS). Read by the MCP's describe_domain, and by landing-zone/exports.bicep, which hand-written units import instead of copying these IDs (GAPS #130).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "band"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "band": {
+      "enum": [
+        "nonprod",
+        "prod"
+      ],
+      "description": "Must match the file name."
+    },
+    "hubVirtualNetwork": {
+      "$ref": "#/$defs/resource",
+      "description": "The hub virtual network (shared-services connectivity) serving the band."
+    },
+    "privateDnsZones": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "subscriptionId",
+        "resourceGroupName"
+      ],
+      "description": "Where the band's privatelink DNS zones live: resourceGroupName is the default, and zones names each zone the hub resolves from, which may be in another subscription (a database's or vault's private endpoint registers in them).",
+      "properties": {
+        "subscriptionId": {
+          "$ref": "#/$defs/guid"
+        },
+        "resourceGroupName": {
+          "type": "string"
+        },
+        "zones": {
+          "type": "object",
+          "description": "Zone name (privatelink.*) to where it lives. Only zones the hub VNet is linked to, never a domain's duplicate (GAPS #133).",
+          "propertyNames": {
+            "pattern": "^privatelink\\.[a-z0-9.-]+$"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "subscriptionId",
+              "resourceGroupName"
+            ],
+            "properties": {
+              "subscriptionId": {
+                "$ref": "#/$defs/guid"
+              },
+              "resourceGroupName": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "hubFirewall": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "subscriptionId",
+        "resourceGroupName",
+        "name",
+        "privateIpAddress"
+      ],
+      "description": "The hub firewall: spokes route to its private IP and use it as their DNS server (ADR-0005).",
+      "properties": {
+        "subscriptionId": {
+          "$ref": "#/$defs/guid"
+        },
+        "resourceGroupName": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "privateIpAddress": {
+          "type": "string",
+          "pattern": "^(\\d{1,3}\\.){3}\\d{1,3}$"
+        }
+      }
+    },
+    "logAnalyticsWorkspace": {
+      "$ref": "#/$defs/resource",
+      "description": "The band's central Log Analytics workspace (ADR-0014)."
+    }
+  },
+  "$defs": {
+    "resource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "subscriptionId",
+        "resourceGroupName",
+        "name"
+      ],
+      "properties": {
+        "subscriptionId": {
+          "$ref": "#/$defs/guid"
+        },
+        "resourceGroupName": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "guid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    }
+  }
+}

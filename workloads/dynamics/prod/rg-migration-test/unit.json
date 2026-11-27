@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "dynamics-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "dynamics-prod-rg-migration-test",
+  "resourceGroup": "rg-migration-test",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "adb5ae00-1d28-405c-a89e-118ce5fd5d21"
+}

@@ -1,0 +1,123 @@
+{
+  "name": "main-checks",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": {
+    "ref_name": {
+      "include": [
+        "~DEFAULT_BRANCH"
+      ],
+      "exclude": []
+    }
+  },
+  "bypass_actors": [],
+  "rules": [
+    {
+      "type": "deletion"
+    },
+    {
+      "type": "non_fast_forward"
+    },
+    {
+      "type": "required_status_checks",
+      "parameters": {
+        "strict_required_status_checks_policy": false,
+        "do_not_enforce_on_create": false,
+        "required_status_checks": [
+          {
+            "context": "checklist",
+            "integration_id": 15368
+          },
+          {
+            "context": "iac-ci changes",
+            "integration_id": 15368
+          },
+          {
+            "context": "lint",
+            "integration_id": 15368
+          },
+          {
+            "context": "security-scan",
+            "integration_id": 15368
+          },
+          {
+            "context": "what-if",
+            "integration_id": 15368
+          },
+          {
+            "context": "policy-check",
+            "integration_id": 15368
+          },
+          {
+            "context": "policy-fixtures",
+            "integration_id": 15368
+          },
+          {
+            "context": "what-if-gate-tests",
+            "integration_id": 15368
+          },
+          {
+            "context": "units-tests",
+            "integration_id": 15368
+          },
+          {
+            "context": "inventory-tests",
+            "integration_id": 15368
+          },
+          {
+            "context": "pipeline-identity-tests",
+            "integration_id": 15368
+          },
+          {
+            "context": "network-module-tests",
+            "integration_id": 15368
+          },
+          {
+            "context": "repo-settings-tests",
+            "integration_id": 15368
+          },
+          {
+            "context": "build-deploy-tests changes",
+            "integration_id": 15368
+          },
+          {
+            "context": "build-deploy-tests",
+            "integration_id": 15368
+          },
+          {
+            "context": "platform-mcp-tests changes",
+            "integration_id": 15368
+          },
+          {
+            "context": "platform-mcp-tests",
+            "integration_id": 15368
+          },
+          {
+            "context": "ai-agent-tier1-tests changes",
+            "integration_id": 15368
+          },
+          {
+            "context": "tier1-agent-tests",
+            "integration_id": 15368
+          },
+          {
+            "context": "containerize-service-tests changes",
+            "integration_id": 15368
+          },
+          {
+            "context": "containerize-service-tests",
+            "integration_id": 15368
+          },
+          {
+            "context": "template-image-scan",
+            "integration_id": 15368
+          },
+          {
+            "context": "workflow-lint",
+            "integration_id": 15368
+          }
+        ]
+      }
+    }
+  ]
+}

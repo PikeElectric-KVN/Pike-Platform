@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "telecom-engineering-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "telecom-engineering-prod-rg-att-avd-infrastructure",
+  "resourceGroup": "rg-att-avd-infrastructure",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "2d029d7a-47af-4a21-a27e-a7d916b17207"
+}

@@ -1,0 +1,186 @@
+{
+  "_fixture_note": "REAL capture, 2026-09-26: az deployment group what-if --no-pretty-print for what is now the field-services-nonprod-rg-pike-dev-sandbox unit (modules/network + workloads/field-services/nonprod/rg-pike-dev-sandbox/main.bicepparam, then environments/dev/network.bicepparam, against rg-pike-dev-sandbox). Only the subscription ID is zeroed. Same result iac-ci reported in run 36272254885 (4 create, 1 ignore). It is the gate no-regression baseline.",
+  "changes": [
+    {
+      "after": {
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-pike-dev-sandbox/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-iac-ci-whatif-dev-eastus2-001",
+        "location": "eastus2",
+        "name": "id-iac-ci-whatif-dev-eastus2-001",
+        "resourceGroup": "rg-pike-dev-sandbox",
+        "tags": {
+          "Application": "pike-platform-ci",
+          "CostCenter": "eng-platform",
+          "Environment": "dev",
+          "ManagedBy": "pike-platform",
+          "Owner": "team-platform"
+        },
+        "type": "Microsoft.ManagedIdentity/userAssignedIdentities"
+      },
+      "before": {
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-pike-dev-sandbox/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-iac-ci-whatif-dev-eastus2-001",
+        "location": "eastus2",
+        "name": "id-iac-ci-whatif-dev-eastus2-001",
+        "resourceGroup": "rg-pike-dev-sandbox",
+        "tags": {
+          "Application": "pike-platform-ci",
+          "CostCenter": "eng-platform",
+          "Environment": "dev",
+          "ManagedBy": "pike-platform",
+          "Owner": "team-platform"
+        },
+        "type": "Microsoft.ManagedIdentity/userAssignedIdentities"
+      },
+      "changeType": "Ignore",
+      "delta": null,
+      "deploymentId": null,
+      "extension": null,
+      "identifiers": null,
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-pike-dev-sandbox/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-iac-ci-whatif-dev-eastus2-001",
+      "symbolicName": null,
+      "unsupportedReason": null
+    },
+    {
+      "after": {
+        "apiVersion": "2024-01-01",
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-pike-dev-sandbox/providers/Microsoft.Network/virtualNetworks/vnet-sandbox-dev-eastus2-001",
+        "location": "eastus2",
+        "name": "vnet-sandbox-dev-eastus2-001",
+        "properties": {
+          "addressSpace": {
+            "addressPrefixes": [
+              "10.10.0.0/16"
+            ]
+          },
+          "enableDdosProtection": false,
+          "subnets": [
+            {
+              "name": "default",
+              "properties": {
+                "addressPrefix": "10.10.0.0/24",
+                "networkSecurityGroup": {
+                  "id": "/subscriptions/<sub-id>/resourceGroups/<rg>/providers/Microsoft.Network/networkSecurityGroups/<nsg-name>",
+                  "resourceGroup": "<rg>"
+                }
+              }
+            },
+            {
+              "name": "private-endpoints",
+              "properties": {
+                "addressPrefix": "10.10.1.0/24",
+                "networkSecurityGroup": {
+                  "id": "/subscriptions/<sub-id>/resourceGroups/<rg>/providers/Microsoft.Network/networkSecurityGroups/<nsg-name>",
+                  "resourceGroup": "<rg>"
+                }
+              }
+            }
+          ]
+        },
+        "resourceGroup": "rg-pike-dev-sandbox",
+        "tags": {
+          "Application": "sandbox-test",
+          "CostCenter": "eng-platform",
+          "Environment": "dev",
+          "ManagedBy": "pike-platform",
+          "Owner": "team-platform"
+        },
+        "type": "Microsoft.Network/virtualNetworks"
+      },
+      "before": null,
+      "changeType": "Create",
+      "delta": null,
+      "deploymentId": null,
+      "extension": null,
+      "identifiers": null,
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-pike-dev-sandbox/providers/Microsoft.Network/virtualNetworks/vnet-sandbox-dev-eastus2-001",
+      "symbolicName": null,
+      "unsupportedReason": null
+    },
+    {
+      "after": {
+        "apiVersion": "2021-05-01-preview",
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-pike-dev-sandbox/providers/Microsoft.Network/virtualNetworks/vnet-sandbox-dev-eastus2-001/providers/Microsoft.Insights/diagnosticSettings/vnet-sandbox-dev-eastus2-001-diagnosticSettings",
+        "name": "vnet-sandbox-dev-eastus2-001-diagnosticSettings",
+        "properties": {
+          "logs": [
+            {
+              "categoryGroup": "allLogs",
+              "enabled": true
+            }
+          ],
+          "metrics": [
+            {
+              "category": "AllMetrics",
+              "enabled": true
+            }
+          ],
+          "workspaceId": "/subscriptions/<sub-id>/resourceGroups/<rg>/providers/Microsoft.OperationalInsights/workspaces/<workspace-name>"
+        },
+        "resourceGroup": "rg-pike-dev-sandbox",
+        "type": "Microsoft.Insights/diagnosticSettings"
+      },
+      "before": null,
+      "changeType": "Create",
+      "delta": null,
+      "deploymentId": null,
+      "extension": null,
+      "identifiers": null,
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-pike-dev-sandbox/providers/Microsoft.Network/virtualNetworks/vnet-sandbox-dev-eastus2-001/providers/Microsoft.Insights/diagnosticSettings/vnet-sandbox-dev-eastus2-001-diagnosticSettings",
+      "symbolicName": null,
+      "unsupportedReason": null
+    },
+    {
+      "after": {
+        "apiVersion": "2024-01-01",
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-pike-dev-sandbox/providers/Microsoft.Network/virtualNetworks/vnet-sandbox-dev-eastus2-001/subnets/default",
+        "name": "default",
+        "properties": {
+          "addressPrefix": "10.10.0.0/24",
+          "networkSecurityGroup": {
+            "id": "/subscriptions/<sub-id>/resourceGroups/<rg>/providers/Microsoft.Network/networkSecurityGroups/<nsg-name>",
+            "resourceGroup": "<rg>"
+          }
+        },
+        "resourceGroup": "rg-pike-dev-sandbox",
+        "type": "Microsoft.Network/virtualNetworks/subnets"
+      },
+      "before": null,
+      "changeType": "Create",
+      "delta": null,
+      "deploymentId": null,
+      "extension": null,
+      "identifiers": null,
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-pike-dev-sandbox/providers/Microsoft.Network/virtualNetworks/vnet-sandbox-dev-eastus2-001/subnets/default",
+      "symbolicName": null,
+      "unsupportedReason": null
+    },
+    {
+      "after": {
+        "apiVersion": "2024-01-01",
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-pike-dev-sandbox/providers/Microsoft.Network/virtualNetworks/vnet-sandbox-dev-eastus2-001/subnets/private-endpoints",
+        "name": "private-endpoints",
+        "properties": {
+          "addressPrefix": "10.10.1.0/24",
+          "networkSecurityGroup": {
+            "id": "/subscriptions/<sub-id>/resourceGroups/<rg>/providers/Microsoft.Network/networkSecurityGroups/<nsg-name>",
+            "resourceGroup": "<rg>"
+          }
+        },
+        "resourceGroup": "rg-pike-dev-sandbox",
+        "type": "Microsoft.Network/virtualNetworks/subnets"
+      },
+      "before": null,
+      "changeType": "Create",
+      "delta": null,
+      "deploymentId": null,
+      "extension": null,
+      "identifiers": null,
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-pike-dev-sandbox/providers/Microsoft.Network/virtualNetworks/vnet-sandbox-dev-eastus2-001/subnets/private-endpoints",
+      "symbolicName": null,
+      "unsupportedReason": null
+    }
+  ],
+  "diagnostics": null,
+  "error": null,
+  "potentialChanges": null,
+  "status": "Succeeded"
+}

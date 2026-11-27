@@ -1,0 +1,18 @@
+<!--
+  Pike golden path: containerize-service / dotnet starter (v2.1.0).
+  Rename the project (and YourApp.csproj / YourApp.dll in the Dockerfile)
+  to your service's name. Direct dependencies are pinned exactly
+  (docs/dependency-version-policy.md, "Libraries in templates"); the
+  Distro pins its own OpenTelemetry packages.
+-->
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Azure.Identity" Version="[1.21.0]" />
+    <PackageReference Include="Azure.Monitor.OpenTelemetry.AspNetCore" Version="[1.6.0]" />
+  </ItemGroup>
+</Project>

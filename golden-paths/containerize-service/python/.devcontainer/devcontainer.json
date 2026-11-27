@@ -1,0 +1,13 @@
+{
+  "name": "pike-python-dev",
+  "build": {
+    "dockerfile": "../Dockerfile",
+    "target": "build"
+  },
+  "remoteUser": "root",
+  "customizations": {
+    "vscode": {
+      "extensions": ["ms-python.python"]
+    }
+  }
+}

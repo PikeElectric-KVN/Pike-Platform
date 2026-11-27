@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "sb-database-team-nonprod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "sb-database-team-nonprod-rg-cicd-sql-arc",
+  "resourceGroup": "rg-cicd-sql-arc",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "nonprod",
+  "subscriptionId": "b9ac9bb4-1cae-41c6-abff-3429a5b6c563"
+}

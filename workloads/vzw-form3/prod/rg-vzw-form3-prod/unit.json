@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "vzw-form3-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "vzw-form3-prod-rg-vzw-form3-prod",
+  "resourceGroup": "rg-vzw-form3-prod",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "f0557fbf-9320-4a27-9235-7c0ae545794c"
+}

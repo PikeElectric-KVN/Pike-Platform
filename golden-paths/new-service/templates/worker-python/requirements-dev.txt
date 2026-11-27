@@ -1,0 +1,5 @@
+# Pike golden path: new-service / worker-python (v1.0.0).
+# For local development and tests only; never installed in the image.
+# Pinned exactly, like requirements.txt.
+-r requirements.txt
+pytest==9.2.0

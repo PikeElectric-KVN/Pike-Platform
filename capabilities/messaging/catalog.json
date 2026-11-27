@@ -1,0 +1,49 @@
+{
+  "$schema": "../capability.schema.json",
+  "$comment": "Queues, topics and subscriptions in the domain tier's Service Bus namespace, and each component's send or listen access on them (plan A4, G1). The namespace is cloud-team owned (modules/service-bus in a domain unit); domains/<domain>.json names it per tier as serviceBus. A request's entities and grants land in the request's own unit, through modules/service-bus/entities.bicep scoped to the namespace's resource group. Entity settings are modules/service-bus defaults (AVM 0.17.1); forwarding, auto-delete, sessions, partitioning, SAS and cross-domain access are escalations (docs/capability-intake.md). Removing an entity or an access from a request detaches it: it and its role assignment stay in Azure until the cloud team removes them (GAPS).",
+  "capability": "messaging",
+  "status": "supported",
+  "description": "Service Bus queues, topics and topic subscriptions in your domain's namespace for each tier, with send or listen access per component, granted on that entity only. Entra ID only: no connection strings or SAS keys.",
+  "module": "modules/service-bus",
+  "aliases": ["messaging", "service-bus", "servicebus", "queue", "queues", "topic", "topics", "pub-sub", "events"],
+  "requestSection": "messaging",
+  "sharedIn": "serviceBus",
+  "access": {
+    "send": {
+      "role": "Azure Service Bus Data Sender",
+      "roleDefinitionId": "69a216fc-b8fb-44d8-bc22-1f3c2cd27a39",
+      "description": "Send messages to the queue or topic."
+    },
+    "listen": {
+      "role": "Azure Service Bus Data Receiver",
+      "roleDefinitionId": "4f6d3b9b-027b-4f4c-9142-0e5a2a2247e0",
+      "description": "Receive messages from the queue or the topic subscription."
+    }
+  },
+  "nonprod": { "default": "nonprod-standard", "fallbacks": [] },
+  "prod": { "default": "prod-premium" },
+  "profiles": {
+    "nonprod-standard": {
+      "stage": "nonprod",
+      "resilience": "none",
+      "rtoMinutes": null,
+      "rpoMinutes": null,
+      "description": "The domain tier's namespace: Standard, public endpoint, Entra ID only (as MDM dev runs). Set by the cloud team in the domain unit, not by a request.",
+      "settings": {
+        "skuName": "Standard"
+      }
+    },
+    "prod-premium": {
+      "stage": "prod",
+      "resilience": "zonal",
+      "rtoMinutes": null,
+      "rpoMinutes": null,
+      "description": "The domain's prod namespace: Premium, one messaging unit, private endpoint. Proposed, pending decision D-SB; needs the hub's privatelink.servicebus zone (plan C5).",
+      "settings": {
+        "skuName": "Premium",
+        "capacity": 1
+      }
+    }
+  },
+  "creationOnly": {}
+}

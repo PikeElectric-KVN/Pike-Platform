@@ -1,0 +1,73 @@
+# CODEOWNERS — Pike Platform
+#
+# Who must approve a pull request to main. The main-review ruleset
+# (.github/rulesets/main-review.json) requires one approval from a code
+# owner of every changed file, given after the last push. So an approval
+# only counts if it comes from a member of the team named below.
+#
+# Owners are teams, never people: a person leaving or changing role must
+# not lock a path. ci/github/codeowners.tests.ps1 enforces that, and that
+# the high-risk paths below stay listed.
+#
+# GitHub reads the first CODEOWNERS it finds in .github/, the repo root,
+# then docs/. This is the only one; the test fails if another appears.
+# Moved here from the repo root 2026-11-10.
+#
+# State as of 2026-11-10: @PikeElectric/cloud-engineers has write on this
+# repo (GAPS.md #69, applied 2026-11-02), so its members can give the
+# approval main-review needs. Joel is not a member: his approval doesn't
+# satisfy code-owner review, and he merges by the admin bypass.
+#
+# There is no leads team yet, so the "senior review" paths below point at
+# the same team as the default. They are listed one by one so that when a
+# leads team exists, splitting them is a one-line change per path, and so
+# the test can check each stays owned. Last matching line wins.
+#
+# Reviewing a workload-request PR: docs/runbooks/approving-request-prs.md.
+
+# Default: any cloud engineer can review general changes
+*                                   @PikeElectric/cloud-engineers
+
+# Compliance-sensitive / high-blast-radius — senior review once a leads
+# team exists. These paths touch identity, network topology, or tenant-wide
+# policy.
+/landing-zone/                     @PikeElectric/cloud-engineers
+/subscription-vending/             @PikeElectric/cloud-engineers
+/policies/                         @PikeElectric/cloud-engineers
+# Shared modules, including the pipeline's grant modules
+# (modules/iac-deploy-workloads-nonprod-rg-grant/, whose instances a
+# workload-request PR renders) and every unit's building blocks.
+/modules/                          @PikeElectric/cloud-engineers
+# CI tooling. The what-if gate's noise.json suppresses diffs, the unit
+# rules decide what every IaC PR previews, and the merge policy decides
+# who must approve; loosening any of them weakens every PR's safety check.
+/ci/                               @PikeElectric/cloud-engineers
+# Domain topology: where every generated workload unit attaches (subscription,
+# workspace, registry, Container Apps environment). App teams consume it via
+# workload requests (ADR-0012); they don't change it.
+/domains/                          @PikeElectric/cloud-engineers
+# Band-wide platform pieces every domain shares (plan F5).
+/platform/                         @PikeElectric/cloud-engineers
+# Deployment units, hand-written and generated. Per-domain leads teams take
+# their domain's prod paths here once they exist (ci/merge-policy/README.md).
+/workloads/                        @PikeElectric/cloud-engineers
+# App teams' workload requests (ADR-0012) and the schema that bounds them.
+/workload-requests/                @PikeElectric/cloud-engineers
+# Capability catalogs (F4): what each capability offers, per profile. A
+# profile edit reaches every unit whose module loads it.
+/capabilities/                     @PikeElectric/cloud-engineers
+# main's rulesets, this file, and the workflows the rulesets require:
+# loosening any of them can switch off the checks that gate every PR.
+/.github/                          @PikeElectric/cloud-engineers
+
+# Golden paths — lighter bar, owned by the team, self-service by design
+/golden-paths/                     @PikeElectric/cloud-engineers
+
+# Governance docs — changes here affect every AI agent's behavior,
+# so they get the same senior-review bar as compliance-sensitive infra
+/AGENTS.md                         @PikeElectric/cloud-engineers
+/CLAUDE.md                         @PikeElectric/cloud-engineers
+/docs/ai-agent-access-model.md     @PikeElectric/cloud-engineers
+# The platform MCP server tells developers' AI assistants what's supported
+# and what's out of scope, so loosening its rules widens self-service.
+/platform-mcp/                     @PikeElectric/cloud-engineers

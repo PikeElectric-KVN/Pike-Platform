@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Domain onboarding constants",
+  "description": "What every domain's onboarding pieces in a band share (new-domain plan A-4): the onboarding and pipeline identities, the custom roles' GUIDs (guid(mg-pikeroot, roleName)), the onboarding grant's alert, and who owns a new Secrets Officers group. The request engine renders a domain request's onboarding grant, Secrets Officers group and domains/<domain>.json from these. Not in platform/: topology.py reads every platform/*.json as a band file. platform-mcp/tests/test_domain_kit.py checks every value against the hand-written Field Services and MDM instances that assign them. Cloud-team owned.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["band", "githubOrg", "githubOrgId", "location", "onboardIdentity", "deployPrincipalId", "planPrincipalId", "roles", "alert", "secretsOfficersOwnerIds"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "band": { "enum": ["nonprod"] },
+    "githubOrg": { "type": "string" },
+    "githubOrgId": { "type": "string", "pattern": "^[0-9]+$" },
+    "location": { "type": "string", "pattern": "^[a-z0-9]+$" },
+    "onboardIdentity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["subscriptionId", "resourceGroupName", "name"],
+      "properties": {
+        "subscriptionId": { "$ref": "#/$defs/guid" },
+        "resourceGroupName": { "type": "string" },
+        "name": { "type": "string" }
+      }
+    },
+    "deployPrincipalId": { "$ref": "#/$defs/guid", "description": "id-iac-deploy-workloads-nonprod." },
+    "planPrincipalId": { "$ref": "#/$defs/guid", "description": "id-iac-plan-main." },
+    "roles": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["creator", "onboardingGrantor", "deployGrantor", "whatIfOperator", "networkJoiner", "deploymentRecords", "blobContainers"],
+      "properties": {
+        "creator": { "$ref": "#/$defs/guid", "description": "Pike IaC Resource Group Creator." },
+        "onboardingGrantor": { "$ref": "#/$defs/guid", "description": "Pike IaC Onboarding Grantor." },
+        "deployGrantor": { "$ref": "#/$defs/guid", "description": "Pike IaC Deploy RBAC Grantor." },
+        "whatIfOperator": { "$ref": "#/$defs/guid", "description": "Pike IaC What-If Operator." },
+        "networkJoiner": { "$ref": "#/$defs/guid", "description": "Pike IaC Deploy Network Joiner." },
+        "deploymentRecords": { "$ref": "#/$defs/guid", "description": "Pike IaC Deploy Deployment Records (storage)." },
+        "blobContainers": { "$ref": "#/$defs/guid", "description": "Pike IaC Deploy Blob Containers (storage)." }
+      }
+    },
+    "alert": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["actionGroupId", "costCenter", "owner", "applicationName"],
+      "properties": {
+        "actionGroupId": { "type": "string", "pattern": "^/subscriptions/" },
+        "costCenter": { "type": "string" },
+        "owner": { "type": "string" },
+        "applicationName": { "type": "string" }
+      }
+    },
+    "secretsOfficersOwnerIds": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/guid" }, "description": "Entra object IDs that own a new domain's Secrets Officers group and manage its membership (Joel, for now)." }
+  },
+  "$defs": {
+    "guid": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" }
+  }
+}

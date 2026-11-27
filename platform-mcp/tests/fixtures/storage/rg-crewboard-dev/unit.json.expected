@@ -1,0 +1,17 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "name": "field-services-nonprod-rg-crewboard-dev",
+  "scope": "resourceGroup",
+  "resourceGroup": "rg-crewboard-dev",
+  "subscriptionId": "03614ca2-2e7d-4eb7-b2ec-293e243f9dc3",
+  "mode": "managed",
+  "stage": "nonprod",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "dependsOn": [
+    "field-services-nonprod-subscription",
+    "field-services-nonprod-rg-fieldservices-shared"
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "$comment": "Alert fire test scenarios (ci/alert-fire-test/README.md). One entry per alert to prove against a real fault. Dev tiers only. A scenario reuses its tier's alert-fire-test identity (modules/alert-fire-test-identity); a new kind may need a new entity-scoped grant, a new scenario of an existing kind on granted entities needs none.",
+  "scenarios": [
+    {
+      "name": "mdm-dev-deadletter",
+      "description": "One malformed (non-JSON) message on employee-changes. concur-connector fails to parse it before any Concur call, retries it 3 times, dead-letters it (reason malformed_message), and alert-deadletter must fire to ag-mdm-dev-eastus2-001.",
+      "kind": "servicebus-deadletter",
+      "tier": "dev",
+      "subscriptionId": "ad482d17-e1b7-496f-9d97-f56b905c6530",
+      "resourceGroup": "rg-mdm-dev",
+      "clientIdVariable": "MDM_DEV_ALERT_FIRE_TEST_CLIENT_ID",
+      "alertRule": "alert-deadletter-mdm-dev-eastus2-001",
+      "actionGroup": "ag-mdm-dev-eastus2-001",
+      "serviceBus": {
+        "namespace": "sb-mdm-dev-eastus2-001",
+        "topic": "employee-changes",
+        "subscription": "concur-connector"
+      },
+      "timeoutMinutes": 30,
+      "leftovers": "One transaction_log row in MDM dev's database: stage consume, status dead_lettered, error_category malformed_message, business_key = the test message ID. Left in place: it is the consumer's own record of the fault."
+    },
+    {
+      "name": "mdm-dev-job-failure",
+      "description": "Starts job-fail-drill in rg-mdm-dev (a Manual job that exits 1, no retry; modules/job-fail-drill) with no template override, as the alert-fire-test identity holding only Pike Container Apps Job Starter on it. The execution must end Failed, and alert-jobfail-job-fail-drill must fire to ag-mdm-dev-eastus2-001 (ADR-0013 Phase 2 gate).",
+      "kind": "job-failed-execution",
+      "tier": "dev",
+      "subscriptionId": "ad482d17-e1b7-496f-9d97-f56b905c6530",
+      "resourceGroup": "rg-mdm-dev",
+      "clientIdVariable": "MDM_DEV_ALERT_FIRE_TEST_CLIENT_ID",
+      "alertRule": "alert-jobfail-job-fail-drill-dev-eastus2-001",
+      "actionGroup": "ag-mdm-dev-eastus2-001",
+      "job": "job-fail-drill",
+      "timeoutMinutes": 30,
+      "leftovers": "One failed execution in job-fail-drill's history and one Sev2 alert email. Nothing in any app's data."
+    }
+  ]
+}

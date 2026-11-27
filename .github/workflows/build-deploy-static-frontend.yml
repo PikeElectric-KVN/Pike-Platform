@@ -1,0 +1,157 @@
+name: build-deploy-static-frontend
+
+# Reusable workflow for golden-paths/build-deploy/static-frontend (S6.3).
+#
+# Deploy target: Azure Static Web Apps, not Container Apps. A static
+# frontend has no server process to run — containerizing it just to
+# serve files from behind Container Apps would add operational surface
+# (an image to scan/patch, a running replica to size) for something
+# that doesn't need compute at all. Static Web Apps is purpose-built
+# for this, has first-party GitHub Actions integration, and (like the
+# Container Apps path) deploying via a git-triggered CI push is already
+# a declarative, versioned apply — the same "Git-triggered declarative
+# apply" model confirmed for api-service/worker, no new pattern.
+#
+# No stored deployment-token secret: the token is fetched fresh each
+# run via OIDC + `az staticwebapp secrets list`, consistent with this
+# platform's "no long-lived secrets by default" posture, rather than
+# asking every consuming repo to copy a token into its own secrets.
+#
+# The job declares `environment:` itself (v2; GAPS.md #114): a calling
+# job can't, so without it the OIDC token never carries the
+# environment-scoped subject the deploy identity's federated credential
+# expects, and environment-scoped variables never reach this workflow.
+#
+# Consuming repos (grant contents: read and id-token: write):
+#   uses: PikeElectric/pike-platform/.github/workflows/build-deploy-static-frontend.yml@v2
+#   with:
+#     app-name: my-frontend
+#     environment: dev
+#     resource-group: rg-field-services-dev
+#     app-location: /
+#     output-location: dist
+#     vars-prefix: MY_FRONTEND_   # reads MY_FRONTEND_AZURE_CLIENT_ID etc. from the `dev` environment
+
+on:
+  workflow_call:
+    inputs:
+      app-name:
+        required: true
+        type: string
+      environment:
+        description: "GitHub environment name matching the app's tier (e.g. dev). This workflow's job declares it, for the OIDC subject and environment-scoped variables."
+        required: true
+        type: string
+      resource-group:
+        required: true
+        type: string
+      location:
+        required: false
+        type: string
+        default: eastus2
+      app-location:
+        required: false
+        type: string
+        default: "/"
+      output-location:
+        required: false
+        type: string
+        default: "dist"
+      build-command:
+        description: "Command to build the static assets before deploy (e.g. npm run build). Empty if pre-built."
+        required: false
+        type: string
+        default: ""
+      vars-prefix:
+        description: "Prefix for the GitHub variables this workflow reads when client-id, deploy-identity-resource-id, tenant-id or subscription-id aren't passed, e.g. 'HCM_EXTRACTOR_' reads HCM_EXTRACTOR_AZURE_CLIENT_ID. Set those variables on the GitHub environment named by `environment`, so the same caller works unchanged in dev, qa, uat and prod. Tenant and subscription also fall back to unprefixed AZURE_TENANT_ID / AZURE_SUBSCRIPTION_ID. Empty (the default) reads the unprefixed names, for a repo with one app."
+        required: false
+        type: string
+        default: ""
+      client-id:
+        description: "Overrides <vars-prefix>AZURE_CLIENT_ID."
+        required: false
+        type: string
+        default: ""
+      tenant-id:
+        description: "Overrides <vars-prefix>AZURE_TENANT_ID / AZURE_TENANT_ID."
+        required: false
+        type: string
+        default: ""
+      subscription-id:
+        description: "Overrides <vars-prefix>AZURE_SUBSCRIPTION_ID / AZURE_SUBSCRIPTION_ID."
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  build-deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    concurrency:
+      group: pike-deploy-${{ github.repository }}-${{ inputs.app-name }}-${{ inputs.environment }}
+      cancel-in-progress: false
+    env:
+      # Inputs win; otherwise the caller's variables, read from this job's
+      # GitHub environment (a calling job can't set `environment:` itself,
+      # GAPS.md #114, so environment-scoped variables only reach here).
+      CLIENT_ID: ${{ inputs.client-id || vars[format('{0}AZURE_CLIENT_ID', inputs.vars-prefix)] }}
+      TENANT_ID: ${{ inputs.tenant-id || vars[format('{0}AZURE_TENANT_ID', inputs.vars-prefix)] || vars.AZURE_TENANT_ID }}
+      SUBSCRIPTION_ID: ${{ inputs.subscription-id || vars[format('{0}AZURE_SUBSCRIPTION_ID', inputs.vars-prefix)] || vars.AZURE_SUBSCRIPTION_ID }}
+    steps:
+      - name: Check the Azure identity is configured
+        run: |
+          missing=""
+          [ -n "$CLIENT_ID" ] || missing="$missing ${{ inputs.vars-prefix }}AZURE_CLIENT_ID"
+          [ -n "$TENANT_ID" ] || missing="$missing AZURE_TENANT_ID"
+          [ -n "$SUBSCRIPTION_ID" ] || missing="$missing AZURE_SUBSCRIPTION_ID"
+          if [ -n "$missing" ]; then
+            echo "::error::Set these variables on the '${{ inputs.environment }}' GitHub environment (or pass the matching inputs):$missing"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7
+
+      - name: Build static assets
+        if: inputs.build-command != ''
+        run: ${{ inputs.build-command }}
+
+      - name: Azure login (OIDC)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ env.CLIENT_ID }}
+          tenant-id: ${{ env.TENANT_ID }}
+          subscription-id: ${{ env.SUBSCRIPTION_ID }}
+
+      - name: Ensure Static Web App exists (idempotent)
+        uses: azure/cli@v3
+        with:
+          inlineScript: |
+            if ! az staticwebapp show --name "${{ inputs.app-name }}" --resource-group "${{ inputs.resource-group }}" &>/dev/null; then
+              az staticwebapp create \
+                --name "${{ inputs.app-name }}" \
+                --resource-group "${{ inputs.resource-group }}" \
+                --location "${{ inputs.location }}" \
+                --sku Standard
+            fi
+
+      - name: Fetch deployment token (not stored — fetched fresh each run)
+        id: token
+        uses: azure/cli@v3
+        with:
+          inlineScript: |
+            TOKEN=$(az staticwebapp secrets list --name "${{ inputs.app-name }}" --resource-group "${{ inputs.resource-group }}" --query "properties.apiKey" -o tsv)
+            echo "::add-mask::$TOKEN"
+            echo "token=$TOKEN" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy to Static Web Apps
+        uses: Azure/static-web-apps-deploy@v1
+        with:
+          azure_static_web_apps_api_token: ${{ steps.token.outputs.token }}
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
+          action: upload
+          app_location: ${{ inputs.app-location }}
+          output_location: ${{ inputs.output-location }}

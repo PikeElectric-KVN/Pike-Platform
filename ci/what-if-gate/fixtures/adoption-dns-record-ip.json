@@ -1,0 +1,135 @@
+{
+  "_fixture_note": "Real capture, sanitized: the shared-services-prod-rg-dns-privatelink adoption what-if of 2026-11-02, cut to the two Postgres A records that blocked #275. Azure moved dotKonnekt's dev and UAT servers (live .133, code .132) and the Postgres service rewrote its own records. Subscription IDs zeroed.",
+  "status": "Succeeded",
+  "error": null,
+  "changes": [
+    {
+      "after": {
+        "apiVersion": "2024-06-01",
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dns-privatelink/providers/Microsoft.Network/privateDnsZones/privatelink.postgres.database.azure.com/A/b43fd6705213",
+        "name": "b43fd6705213",
+        "properties": {
+          "aRecords": [
+            {
+              "ipv4Address": "10.240.56.132"
+            }
+          ],
+          "ttl": 30
+        },
+        "resourceGroup": "rg-dns-privatelink",
+        "type": "Microsoft.Network/privateDnsZones/A"
+      },
+      "before": {
+        "apiVersion": "2024-06-01",
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dns-privatelink/providers/Microsoft.Network/privateDnsZones/privatelink.postgres.database.azure.com/A/b43fd6705213",
+        "name": "b43fd6705213",
+        "properties": {
+          "aRecords": [
+            {
+              "ipv4Address": "10.240.56.133"
+            }
+          ],
+          "ttl": 30
+        },
+        "resourceGroup": "rg-dns-privatelink",
+        "type": "Microsoft.Network/privateDnsZones/A"
+      },
+      "changeType": "Modify",
+      "delta": [
+        {
+          "after": null,
+          "before": null,
+          "children": [
+            {
+              "after": null,
+              "before": null,
+              "children": [
+                {
+                  "after": "10.240.56.132",
+                  "before": "10.240.56.133",
+                  "children": null,
+                  "path": "ipv4Address",
+                  "propertyChangeType": "Modify"
+                }
+              ],
+              "path": "0",
+              "propertyChangeType": "Modify"
+            }
+          ],
+          "path": "properties.aRecords",
+          "propertyChangeType": "Array"
+        }
+      ],
+      "deploymentId": null,
+      "extension": null,
+      "identifiers": null,
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dns-privatelink/providers/Microsoft.Network/privateDnsZones/privatelink.postgres.database.azure.com/A/b43fd6705213",
+      "symbolicName": null,
+      "unsupportedReason": null
+    },
+    {
+      "after": {
+        "apiVersion": "2024-06-01",
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dns-privatelink/providers/Microsoft.Network/privateDnsZones/privatelink.postgres.database.azure.com/A/d3f2e6a81128",
+        "name": "d3f2e6a81128",
+        "properties": {
+          "aRecords": [
+            {
+              "ipv4Address": "10.240.58.132"
+            }
+          ],
+          "ttl": 30
+        },
+        "resourceGroup": "rg-dns-privatelink",
+        "type": "Microsoft.Network/privateDnsZones/A"
+      },
+      "before": {
+        "apiVersion": "2024-06-01",
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dns-privatelink/providers/Microsoft.Network/privateDnsZones/privatelink.postgres.database.azure.com/A/d3f2e6a81128",
+        "name": "d3f2e6a81128",
+        "properties": {
+          "aRecords": [
+            {
+              "ipv4Address": "10.240.58.133"
+            }
+          ],
+          "ttl": 30
+        },
+        "resourceGroup": "rg-dns-privatelink",
+        "type": "Microsoft.Network/privateDnsZones/A"
+      },
+      "changeType": "Modify",
+      "delta": [
+        {
+          "after": null,
+          "before": null,
+          "children": [
+            {
+              "after": null,
+              "before": null,
+              "children": [
+                {
+                  "after": "10.240.58.132",
+                  "before": "10.240.58.133",
+                  "children": null,
+                  "path": "ipv4Address",
+                  "propertyChangeType": "Modify"
+                }
+              ],
+              "path": "0",
+              "propertyChangeType": "Modify"
+            }
+          ],
+          "path": "properties.aRecords",
+          "propertyChangeType": "Array"
+        }
+      ],
+      "deploymentId": null,
+      "extension": null,
+      "identifiers": null,
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dns-privatelink/providers/Microsoft.Network/privateDnsZones/privatelink.postgres.database.azure.com/A/d3f2e6a81128",
+      "symbolicName": null,
+      "unsupportedReason": null
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "$schema": "../../../ci/units/unit.schema.json",
+  "location": "westcentralus",
+  "mode": "adoption",
+  "name": "cloud-subscription-prod-subscription",
+  "scope": "subscription",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "b360c1fa-450d-4c93-99ad-a3e5f321660c"
+}

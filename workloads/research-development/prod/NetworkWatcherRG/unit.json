@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "research-development-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "research-development-prod-networkwatcherrg",
+  "resourceGroup": "NetworkWatcherRG",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "2fa45aec-148d-4cf7-b03e-5447c5a84162"
+}

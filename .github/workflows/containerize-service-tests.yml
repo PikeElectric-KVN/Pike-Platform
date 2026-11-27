@@ -1,0 +1,215 @@
+name: containerize-service-tests
+
+# Runs golden-paths/containerize-service's tests: the approved base image
+# list (base-images.md, two versions per stack), the Dockerfile templates
+# that must use it, import-base-images.sh, and the weekly version check's
+# logic (offline, with fixtures). The new-service templates build from
+# the same list, so they trigger the tests too. Also every template's
+# telemetry bootstrap (plan A8): for python, a venv of its pinned
+# requirements and a Docker build and run of its hello world; for dotnet,
+# node and the new-service api-service, worker, api-service-python and
+# worker-python templates, a Docker build and run against local stand-ins
+# for App Insights ingestion and Container Apps' managed identity endpoint
+# (container-telemetry-harness.py), and the Python templates' own pytest
+# tests.
+#
+# `template-image-scan` runs build-deploy's Trivy gate on what the
+# templates produce (AGENTS.md section 4: a template is proven end to end
+# before it counts as released). Each template's image is built for real,
+# from its own starter app, the new-service templates included, and their
+# db/ migrations images (deploy.yml's migrate-image: one for the Node.js
+# templates, one for the Python ones) from the template with an empty
+# db/migrations/. Weekly too, because
+# a base image can start failing the gate with no change here, as
+# python:3.14-slim did on 2026-11-14 (containerize-service python v2.2.0).
+#
+# GAPS.md #49 pattern, as in platform-mcp-tests.yml: the trigger is
+# unconditional and the `changes` job decides at runtime whether the tests
+# apply, so `containerize-service-tests` and `template-image-scan` can be
+# made required checks without blocking unrelated PRs.
+
+on:
+  pull_request:
+  schedule:
+    # Mondays 13:40 UTC, before the B2 canary (14:10).
+    - cron: '40 13 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read   # dorny/paths-filter lists the PR's files
+
+jobs:
+  changes:
+    # Its own name, so it can be required: if it fails, every job after it
+    # skips, and a skipped job counts as passing (ci/github/README.md).
+    name: containerize-service-tests changes
+    runs-on: ubuntu-latest
+    outputs:
+      images: ${{ steps.filter.outputs.images }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dorny/paths-filter@v4
+        if: github.event_name == 'pull_request'
+        id: filter
+        with:
+          filters: |
+            images:
+              - 'golden-paths/containerize-service/**'
+              - 'golden-paths/new-service/templates/**/Dockerfile'
+              - 'golden-paths/new-service/templates/*/package.json'
+              - 'golden-paths/new-service/templates/*/package-lock.json'
+              - 'golden-paths/new-service/templates/*/requirements*.txt'
+              - 'golden-paths/new-service/templates/*/pyproject.toml'
+              - 'golden-paths/new-service/templates/*/tests/**'
+              - 'golden-paths/new-service/templates/*/src/**'
+              - 'golden-paths/new-service/templates/*/db/migrate.sh'
+              - '.github/workflows/containerize-service-tests.yml'
+
+  containerize-service-tests:
+    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.images == 'true'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"   # the template's Recommended Python
+      - name: Install Pester
+        shell: pwsh
+        run: Install-Module -Name Pester -RequiredVersion 6.2.0 -Scope CurrentUser -Force -Repository PSGallery
+      - name: Run the tests
+        shell: pwsh
+        run: Invoke-Pester golden-paths/containerize-service/containerize-service.tests.ps1 -Output Detailed -CI
+
+  template-image-scan:
+    # Same Trivy action, version and settings as build-deploy's gate
+    # (.github/actions/build-scan-push): CRITICAL or HIGH with a fix fails.
+    # One job, not a matrix, so it can be a required check: a skipped
+    # matrix job reports under a different name than the ones that run.
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.images == 'true'
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build each template's image
+        id: build
+        run: |
+          dir=golden-paths/containerize-service
+          for stack in dotnet node python; do
+            docker build -q -t "template-$stack:ci" -f "$dir/$stack/Dockerfile" "$dir/$stack"
+          done
+          ns=golden-paths/new-service/templates
+          for template in api-service worker api-service-python worker-python; do
+            docker build -q -t "template-$template:ci" -f "$ns/$template/Dockerfile" "$ns/$template"
+          done
+          # The migrations image's context is the app repo's root, with
+          # db/migrations/ (git keeps no empty folder). worker's db/ is
+          # the same files as api-service's, and worker-python's as
+          # api-service-python's (db-migrate.tests.ps1).
+          for pair in api-service:migrate api-service-python:migrate-python; do
+            ctx=$(mktemp -d)
+            cp -R "$ns/${pair%%:*}/db" "$ctx/"
+            mkdir -p "$ctx/db/migrations"
+            docker build -q -t "template-${pair##*:}:ci" -f "$ctx/db/Dockerfile" "$ctx"
+          done
+
+      - name: Trivy gate, python
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: template-python:ci
+          format: table
+          severity: "CRITICAL,HIGH"
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Trivy gate, dotnet
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: template-dotnet:ci
+          format: table
+          severity: "CRITICAL,HIGH"
+          ignore-unfixed: true
+          exit-code: "1"
+          skip-setup-trivy: true
+
+      - name: Trivy gate, node
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: template-node:ci
+          format: table
+          severity: "CRITICAL,HIGH"
+          ignore-unfixed: true
+          exit-code: "1"
+          skip-setup-trivy: true
+
+      - name: Trivy gate, api-service
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: template-api-service:ci
+          format: table
+          severity: "CRITICAL,HIGH"
+          ignore-unfixed: true
+          exit-code: "1"
+          skip-setup-trivy: true
+
+      - name: Trivy gate, worker
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: template-worker:ci
+          format: table
+          severity: "CRITICAL,HIGH"
+          ignore-unfixed: true
+          exit-code: "1"
+          skip-setup-trivy: true
+
+      - name: Trivy gate, api-service-python
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: template-api-service-python:ci
+          format: table
+          severity: "CRITICAL,HIGH"
+          ignore-unfixed: true
+          exit-code: "1"
+          skip-setup-trivy: true
+
+      - name: Trivy gate, worker-python
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: template-worker-python:ci
+          format: table
+          severity: "CRITICAL,HIGH"
+          ignore-unfixed: true
+          exit-code: "1"
+          skip-setup-trivy: true
+
+      - name: Trivy gate, migrate
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: template-migrate:ci
+          format: table
+          severity: "CRITICAL,HIGH"
+          ignore-unfixed: true
+          exit-code: "1"
+          skip-setup-trivy: true
+
+      - name: Trivy gate, migrate-python
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: template-migrate-python:ci
+          format: table
+          severity: "CRITICAL,HIGH"
+          ignore-unfixed: true
+          exit-code: "1"
+          skip-setup-trivy: true

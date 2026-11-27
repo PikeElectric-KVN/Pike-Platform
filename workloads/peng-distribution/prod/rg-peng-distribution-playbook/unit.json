@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "peng-distribution-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "peng-distribution-prod-rg-peng-distribution-playbook",
+  "resourceGroup": "rg-peng-distribution-playbook",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "2b9c0fb8-e5a6-42cb-b513-13aad07fd16c"
+}

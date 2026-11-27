@@ -1,0 +1,164 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Pike jobs-only request (ADR-0013)",
+  "description": "workload-requests/<domain>/jobs.json: a domain's job triggers for units that aren't generated from a workload request (MDM's hand-written units; Joel, 2026-11-16). Only the jobs section, the same shape as a workload request's (capabilities/jobs). The engine renders jobs.json into each named unit's folder, and the unit owns the triggers from then on: deploy-units applies them and the what-if job previews them. The rest of the unit stays hand-written. The jobs property is assembled from capabilities/jobs/request-section.schema.json by ci/units/generate-from-request.sh --capabilities --write; don't edit it here.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "units",
+    "jobs"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "$comment": {
+      "type": "string"
+    },
+    "units": {
+      "type": "object",
+      "minProperties": 1,
+      "description": "The hand-written unit folder that holds the jobs in each environment, e.g. {\"dev\": \"workloads/mdm/nonprod/rg-mdm-dev\"}. Every job is registered in every unit named here.",
+      "propertyNames": {
+        "enum": [
+          "dev",
+          "qa",
+          "uat",
+          "prod"
+        ]
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^workloads/[a-z0-9-]+/(nonprod|prod)/[A-Za-z0-9._()-]+$"
+      }
+    },
+    "jobs": {
+      "type": "array",
+      "minItems": 1,
+      "description": "The workload's Container Apps Jobs and when each runs (capabilities/jobs, ADR-0013). The job's unit owns its trigger and timeout: deploy with build-deploy's trigger-type: Registry so a deploy leaves them alone. Schedules are UTC. Removing a job from here stops managing its trigger; the job keeps its last trigger until its app removes it.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "trigger",
+          "timeoutSeconds"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,30}[a-z0-9]$",
+            "description": "The Container Apps Job's name, as its deploy creates it, e.g. 'nightly-export'. Unique in the request."
+          },
+          "component": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,30}[a-z0-9]$",
+            "description": "The component whose identity the job runs as, when that isn't the job's own name (several jobs from one component, each with its own run mode). Omitted: the component named like the job."
+          },
+          "trigger": {
+            "enum": [
+              "schedule",
+              "manual",
+              "event"
+            ],
+            "description": "schedule: runs on cron. manual: runs only when started (the run-job dispatch, or run-after-deploy). event: KEDA starts an execution per Service Bus message; its rules stay in the job's config-file scale section (build-deploy trigger-type: Event)."
+          },
+          "cron": {
+            "type": "string",
+            "pattern": "^[0-9*,/-]+( [0-9*,/-]+){4}$",
+            "description": "Five-field cron, UTC, e.g. '0 2 * * *'. Only with trigger schedule, and required there."
+          },
+          "timeoutSeconds": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 86400,
+            "description": "The longest one execution may run before Container Apps stops it (the job's replicaTimeout)."
+          },
+          "after": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,30}[a-z0-9]$"
+            },
+            "description": "Jobs in this request that should finish first, with no cycles; never an event job. Each chain of after is one DAG in the band's Airflow (ADR-0013 Phase 3). Until its jobs set orchestrator, Azure's cron still starts them by clock offset, and the DAG only runs the chain in order when someone triggers it."
+          },
+          "orchestrator": {
+            "enum": [
+              "airflow"
+            ],
+            "description": "airflow: the band's Airflow starts this job (ADR-0013 Phase 3), and its trigger in Azure becomes Manual, so only one thing ever starts it. Set it on every job of a chain at once: a first job keeps its schedule trigger and cron (the DAG's schedule), a job with after is trigger manual (Airflow starts it once every job it runs after has succeeded). Non-prod only until prod Airflow (Phase 4). Omitted: Azure's own trigger starts the job."
+          },
+          "missedRunAlertHours": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 48,
+            "description": "Alert when no execution of this job has completed successfully for this many hours. Only on a job that runs on its own (trigger schedule, or orchestrator airflow), named like its component, whose component has alerts: true. Make it longer than the gap between runs plus the longest run, e.g. 3 for a job every 2 hours that takes up to an hour."
+          },
+          "environments": {
+            "type": "object",
+            "minProperties": 1,
+            "propertyNames": {
+              "pattern": "^[a-z][a-z0-9]{1,9}$"
+            },
+            "additionalProperties": {
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": false,
+              "properties": {
+                "trigger": {
+                  "enum": [
+                    "schedule",
+                    "manual",
+                    "event"
+                  ]
+                },
+                "cron": {
+                  "type": "string",
+                  "pattern": "^[0-9*,/-]+( [0-9*,/-]+){4}$"
+                },
+                "timeoutSeconds": {
+                  "type": "integer",
+                  "minimum": 60,
+                  "maximum": 86400
+                },
+                "orchestrator": {
+                  "enum": [
+                    "airflow"
+                  ]
+                },
+                "missedRunAlertHours": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 48
+                }
+              }
+            },
+            "description": "Settings that differ in some environments, keyed by environment (one of the request's), e.g. {\"uat\": {\"trigger\": \"schedule\", \"cron\": \"0 */2 * * *\", \"orchestrator\": \"airflow\"}}: a job that runs on its own in one tier and only when started in the others. Each entry may set trigger, cron, timeoutSeconds, orchestrator and missedRunAlertHours, over the job's own; a trigger without a cron drops the job's cron there. The name, component and after stay the same everywhere."
+          }
+        },
+        "if": {
+          "properties": {
+            "trigger": {
+              "const": "schedule"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "cron"
+          ]
+        },
+        "else": {
+          "not": {
+            "required": [
+              "cron"
+            ]
+          }
+        }
+      },
+      "x-capability": "jobs"
+    }
+  }
+}

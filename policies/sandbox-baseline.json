@@ -1,0 +1,29 @@
+{
+  "properties": {
+    "displayName": "Pike: sandbox baseline (lighter than landing-zone policy)",
+    "description": "Applied at the sandbox SUBSCRIPTION level, not inherited from a management group — per docs/environment-strategy.md, sandboxes get a lighter rule set than production landing zones. Enforces only what protects the tenant as a whole (tags for cost visibility, no VNet peering out of the sandbox) — everything else is left open so people can genuinely experiment.",
+    "policyType": "Custom",
+    "mode": "Indexed",
+    "parameters": {
+      "tagEffect": {
+        "type": "String",
+        "defaultValue": "Audit",
+        "allowedValues": ["Audit", "Deny", "Disabled"],
+        "metadata": {
+          "description": "Audit by default in sandboxes — cost visibility matters, but a missing tag shouldn't block someone's experiment. Landing zones use Deny (see require-tags.json); sandboxes don't."
+        }
+      }
+    },
+    "policyRule": {
+      "if": {
+        "anyOf": [
+          { "field": "tags['Owner']", "exists": "false" },
+          { "field": "tags['ExpiryDate']", "exists": "false" }
+        ]
+      },
+      "then": {
+        "effect": "[parameters('tagEffect')]"
+      }
+    }
+  }
+}

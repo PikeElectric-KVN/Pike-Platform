@@ -1,0 +1,14 @@
+[
+  {"number": 12, "title": "crewboard: add uat", "state": "OPEN", "url": "https://github.com/PikeElectric/pike-platform/pull/12", "mergedAt": null,
+   "files": [{"path": "workloads/field-services/nonprod/rg-crewboard-uat/main.bicepparam"}, {"path": "workloads/field-services/nonprod/rg-crewboard-uat/unit.json"}]},
+  {"number": 11, "title": "crewboard dev: regenerate", "state": "MERGED", "url": "https://github.com/PikeElectric/pike-platform/pull/11", "mergedAt": "2026-11-03T10:00:00Z",
+   "files": [{"path": "workloads/field-services/nonprod/rg-crewboard-dev/main.bicepparam"}]},
+  {"number": 10, "title": "crewboard: workload request", "state": "MERGED", "url": "https://github.com/PikeElectric/pike-platform/pull/10", "mergedAt": "2026-11-01T10:00:00Z",
+   "files": [{"path": "workload-requests/field-services/crewboard.json"},
+             {"path": "workloads/field-services/nonprod/rg-crewboard-dev/main.bicepparam"}, {"path": "workloads/field-services/nonprod/rg-crewboard-dev/unit.json"},
+             {"path": "workloads/field-services/nonprod/rg-crewboard-qa/main.bicepparam"}, {"path": "workloads/field-services/nonprod/rg-crewboard-qa/unit.json"}]},
+  {"number": 9, "title": "crewboard qa: abandoned", "state": "CLOSED", "url": "https://github.com/PikeElectric/pike-platform/pull/9", "mergedAt": null,
+   "files": [{"path": "workloads/field-services/nonprod/rg-crewboard-qa/main.bicepparam"}]},
+  {"number": 8, "title": "crewboard-devx: a different unit with a shared prefix", "state": "MERGED", "url": "https://github.com/PikeElectric/pike-platform/pull/8", "mergedAt": "2026-11-05T10:00:00Z",
+   "files": [{"path": "workloads/field-services/nonprod/rg-crewboard-devx/main.bicepparam"}]}
+]

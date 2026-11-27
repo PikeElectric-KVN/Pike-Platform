@@ -1,0 +1,30 @@
+# pike-platform :: ai-dev-factory/docker-compose.yml
+# Local dev only (BACKLOG.md S24.0) -- build and validate here before any
+# Azure spend (E24). Real deployment (S24.3) uses the same Dockerfile,
+# deployed as an Azure Container App, not this compose file.
+
+services:
+  intake-agent:
+    build:
+      context: ..
+      dockerfile: ai-dev-factory/service/Dockerfile
+    ports:
+      - "${HOST_PORT:-8080}:8080"
+    env_file:
+      - service/.env
+    environment:
+      - DEV_MODE=true
+      - PORT=8080
+      # Story A2: server.py now treats pike-platform's golden-paths/ as a
+      # pinned external dependency rather than assuming it's physically
+      # checked out alongside it (see .env.example). For local compose
+      # testing, point straight at the bind-mounted copy below instead of
+      # cloning over the network -- same effect as before this change,
+      # still picks up local catalog.json/resolve-request.sh edits live.
+      - PLATFORM_REPO_LOCAL_PATH=/app
+    volumes:
+      # Bind-mount the repo so local edits (server.py, catalog.json,
+      # resolve-request.sh) are picked up on restart without a rebuild.
+      - ../ai-dev-factory/service:/app/ai-dev-factory/service
+      - ../golden-paths/database-request:/app/golden-paths/database-request
+      - ../golden-paths/ai-agent-factory/request-schema.json:/app/golden-paths/ai-agent-factory/request-schema.json

@@ -1,0 +1,15 @@
+{
+  "_fixture_note": "Shape of the real electriccode-prod-MARC-Common what-if of 2026-11-03: Azure DNS started returning areNullFieldsAllowed and isReferenceRecord on record sets, which a template can't set, so what-if shows them removed. A second record set's TTL changes for real, which must still be reported.",
+  "status": "Succeeded",
+  "error": null,
+  "changes": [
+    {"resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-fixture/providers/Microsoft.Network/dnsZones/example.com/NS/@", "changeType": "Modify", "before": {}, "after": {}, "delta": [
+      {"path": "properties.areNullFieldsAllowed", "propertyChangeType": "Delete", "before": null, "after": null, "children": null},
+      {"path": "properties.isReferenceRecord", "propertyChangeType": "Delete", "before": null, "after": null, "children": null}
+    ], "unsupportedReason": null},
+    {"resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-fixture/providers/Microsoft.Network/dnsZones/example.com/A/www", "changeType": "Modify", "before": {}, "after": {}, "delta": [
+      {"path": "properties.isReferenceRecord", "propertyChangeType": "Delete", "before": null, "after": null, "children": null},
+      {"path": "properties.TTL", "propertyChangeType": "Modify", "before": 3600, "after": 300, "children": null}
+    ], "unsupportedReason": null}
+  ]
+}

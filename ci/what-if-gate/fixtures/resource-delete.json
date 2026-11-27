@@ -1,0 +1,9 @@
+{
+  "_fixture_note": "Synthetic. A resource-level Delete, which is what a deployment stack with actionOnUnmanage=delete (or --mode Complete) shows for a resource dropped from code.",
+  "status": "Succeeded",
+  "error": null,
+  "changes": [
+    {"resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-fixture/providers/Microsoft.KeyVault/vaults/kv-legacy", "changeType": "Delete", "before": {"name": "kv-legacy"}, "after": null, "delta": null, "unsupportedReason": null},
+    {"resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-fixture/providers/Microsoft.Network/virtualNetworks/vnet-legacy", "changeType": "NoChange", "before": {}, "after": {}, "delta": null, "unsupportedReason": null}
+  ]
+}

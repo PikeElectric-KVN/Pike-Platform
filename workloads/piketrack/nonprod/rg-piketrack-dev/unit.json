@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "piketrack-nonprod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "piketrack-nonprod-rg-piketrack-dev",
+  "resourceGroup": "rg-piketrack-dev",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "nonprod",
+  "subscriptionId": "ca89986a-54e1-4211-87ef-b36052a1d405"
+}

@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "dotkonnekt-uat-nonprod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "dotkonnekt-uat-nonprod-dotkonnekt-pike-rg-uat",
+  "resourceGroup": "dotkonnekt-pike-rg-uat",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "nonprod",
+  "subscriptionId": "b833e15a-2a8a-4df5-94f0-742be7aa9af8"
+}

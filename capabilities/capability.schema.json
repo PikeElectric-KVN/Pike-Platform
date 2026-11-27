@@ -1,0 +1,263 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Capability catalog",
+  "description": "One capability folder's catalog: capabilities/<name>/catalog.json. Every capability uses this one shape (implementation plan F4, M2). The request engine (platform-mcp/pike_request_engine) reads every folder: it assembles the MCP's get_capabilities answer from them, and workload-requests/request.schema.json from any request-section.schema.json they hold. Modules that read their catalog do it with loadJsonContent. platform-mcp/tests/test_capabilities.py is the contract test over every folder.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "capability",
+    "status",
+    "description",
+    "module",
+    "nonprod",
+    "prod",
+    "profiles",
+    "creationOnly"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "$comment": {
+      "type": "string"
+    },
+    "capability": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*[a-z0-9]$",
+      "description": "The folder's name."
+    },
+    "family": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*[a-z0-9]$",
+      "description": "Groups capabilities the MCP offers as one choice, e.g. database: sql-database and postgresql-flexible-server are its engines."
+    },
+    "status": {
+      "enum": [
+        "supported",
+        "preview",
+        "retired"
+      ],
+      "description": "supported: self-service through the request path and the MCP. preview: built and usable, but not self-service yet (cloud-team setup, or not through the launch gate). retired: kept for existing consumers only; nothing new may ask for it."
+    },
+    "statusNote": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Why it isn't supported, and who to ask. Required unless status is supported; the MCP gives it as the reason."
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1
+    },
+    "module": {
+      "type": "string",
+      "pattern": "^modules/[a-z0-9-]+$",
+      "description": "The module that builds it."
+    },
+    "aliases": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true,
+      "description": "Words people use for it, for the MCP's matching."
+    },
+    "requestSection": {
+      "type": "string",
+      "pattern": "^[a-z][A-Za-z0-9]*$",
+      "description": "The workload request property this capability's request-section.schema.json becomes. Required when the folder has one."
+    },
+    "sharedIn": {
+      "type": "string",
+      "pattern": "^[a-z][A-Za-z0-9]*$",
+      "description": "For a capability whose requests share one instance per domain tier (messaging: the tier's Service Bus namespace): the key in domains/<domain>.json tiers.<env> that names it. The instance's profile is its own 'profile' there, else this catalog's default for the tier's stage. The engine refuses a prod request that needs more than that profile delivers (G4); it never raises the shared instance."
+    },
+    "access": {
+      "type": "object",
+      "description": "The access levels a component can ask for on it, each with the role it's granted. Optional: only capabilities with data-plane roles have them.",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "role",
+          "roleDefinitionId",
+          "description"
+        ],
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "roleDefinitionId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "nonprod": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "default",
+        "fallbacks"
+      ],
+      "description": "What dev, qa and uat get: the default profile, then the profiles to use, in order, when Azure can't place the default (for example Burstable Postgres in a new subscription).",
+      "properties": {
+        "default": {
+          "type": "string"
+        },
+        "fallbacks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "uniqueItems": true
+        }
+      }
+    },
+    "prod": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "default"
+      ],
+      "description": "What prod gets unless a request names another prod profile.",
+      "properties": {
+        "default": {
+          "type": "string"
+        }
+      }
+    },
+    "profiles": {
+      "type": "object",
+      "minProperties": 1,
+      "description": "Every profile by name. A name is a contract: requests and the database-request v1 catalog refer to it, so rename only with a major version.",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9-]*[a-z0-9]$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "stage",
+          "resilience",
+          "rtoMinutes",
+          "rpoMinutes",
+          "description",
+          "settings"
+        ],
+        "properties": {
+          "stage": {
+            "enum": [
+              "nonprod",
+              "prod"
+            ],
+            "description": "Where the profile may be used."
+          },
+          "resilience": {
+            "enum": [
+              "none",
+              "zonal",
+              "regional-dr",
+              "active-active"
+            ],
+            "description": "The resilience the profile commits to (Container-Apps-Implementation-Strategy.md §2.5), lowest first. Every non-prod profile is none: non-prod is fixed low-cost with no commitment. A prod profile below zonal (none) is only for pinning what's already live. The engine compares a prod request's resilience with every shared instance it uses and refuses one that needs more (G4)."
+          },
+          "rtoMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "How long, in minutes, until the resource serves again after its primary region is lost, through the profile's own recovery path. null: no commitment (it waits for the region to come back). Microsoft's documented figure for that path, not an SLA."
+          },
+          "rpoMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "How much data, in minutes, that recovery can lose. null: no commitment."
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
+          },
+          "settings": {
+            "type": "object",
+            "minProperties": 1,
+            "description": "What the module is given. Flat: each value is what one module parameter gets.",
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "creationOnly": {
+      "type": "object",
+      "description": "Settings Azure fixes when the resource is created, each with why. Changing a resolved value of one on an existing resource means re-creating it, so the engine's creation-only guard (G4) refuses that change, whether it comes from a request or from an edit here. An empty object means none.",
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "retention": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["default", "forced", "profiles"],
+      "description": "Blob lifecycle profiles (plan C1, storage only): what a caller names to have blobs tiered down and deleted by age. Separate from the account profiles above: an account has one of each. No immutability profile until D-RET is decided.",
+      "properties": {
+        "$comment": { "type": "string" },
+        "default": { "type": "string", "description": "The profile a payload archive gets where no tier forces one." },
+        "forced": {
+          "type": "object",
+          "description": "Tiers that always get one profile, whatever the caller names (dev and qa: short).",
+          "propertyNames": { "enum": ["dev", "qa", "uat", "prod"] },
+          "additionalProperties": { "type": "string" }
+        },
+        "profiles": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": { "pattern": "^[a-z][a-z0-9-]*[a-z0-9]$" },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["description", "coolAfterDays", "deleteAfterDays"],
+            "properties": {
+              "description": { "type": "string", "minLength": 1 },
+              "coolAfterDays": { "type": "integer", "minimum": 0, "description": "Days after a blob's last modification it moves to the cool tier." },
+              "coldAfterDays": { "type": "integer", "minimum": 0, "description": "Days after its last modification it moves to the cold tier. Leave out to stay in cool." },
+              "deleteAfterDays": { "type": "integer", "minimum": 1, "description": "Days after its last modification it, its previous versions and its snapshots are deleted." }
+            }
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "not": {
+              "const": "supported"
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "statusNote"
+        ]
+      }
+    }
+  ]
+}

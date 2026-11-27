@@ -1,0 +1,11 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "name": "mdm-nonprod-rg-mdm-dev",
+  "scope": "resourceGroup",
+  "resourceGroup": "rg-mdm-dev",
+  "subscriptionId": "ad482d17-e1b7-496f-9d97-f56b905c6530",
+  "mode": "managed",
+  "stage": "nonprod",
+  "stack": { "actionOnUnmanage": "detachAll", "denySettingsMode": "none" },
+  "dependsOn": ["mdm-nonprod-rg-mdm-shared"]
+}

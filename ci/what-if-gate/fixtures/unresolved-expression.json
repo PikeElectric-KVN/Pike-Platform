@@ -1,0 +1,17 @@
+{
+  "_fixture_note": "Shape from the 2026-11-06 nightly what-if of rg-mdm-dev (ids sanitized). ra-only: a role assignment whose only delta is principalId shown as the unevaluated reference() text. mixed: a blob service with an unevaluated expression and a real change. literal: a value that starts with the ARM escape '[[', which is a literal string and a real change.",
+  "status": "Succeeded",
+  "error": null,
+  "changes": [
+    {"resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-fixture/providers/Microsoft.KeyVault/vaults/kv-fixture/providers/Microsoft.Authorization/roleAssignments/ra-only", "changeType": "Modify", "before": {}, "after": {}, "delta": [
+      {"path": "properties.principalId", "propertyChangeType": "Modify", "before": "8acd4d19-23b3-4010-b0aa-eafce607966f", "after": "[reference('/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-fixture/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-fixture', '2024-11-30').principalId]", "children": null}
+    ], "unsupportedReason": null},
+    {"resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-fixture/providers/Microsoft.Storage/storageAccounts/stfixture/blobServices/default", "changeType": "Modify", "before": {}, "after": {}, "delta": [
+      {"path": "properties.lastAccessTimeTrackingPolicy", "propertyChangeType": "Create", "before": null, "after": "[if(not(equals(reference('/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-fixture/providers/Microsoft.Storage/storageAccounts/stfixture', '2025-01-01').kind, 'Storage')), null(), null())]", "children": null},
+      {"path": "properties.deleteRetentionPolicy.days", "propertyChangeType": "Modify", "before": 7, "after": 14, "children": null}
+    ], "unsupportedReason": null},
+    {"resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-fixture/providers/Microsoft.Web/sites/app-literal", "changeType": "Modify", "before": {}, "after": {}, "delta": [
+      {"path": "properties.siteConfig.appCommandLine", "propertyChangeType": "Modify", "before": "", "after": "[[not an expression]", "children": null}
+    ], "unsupportedReason": null}
+  ]
+}

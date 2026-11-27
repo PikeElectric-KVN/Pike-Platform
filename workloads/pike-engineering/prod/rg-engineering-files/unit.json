@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "pike-engineering-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "pike-engineering-prod-rg-engineering-files",
+  "resourceGroup": "rg-engineering-files",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "6608dcae-39ef-4c90-9c34-6673f18bc746"
+}

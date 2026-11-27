@@ -1,0 +1,14 @@
+{
+  "$schema": "../../../ci/units/unit.schema.json",
+  "location": "eastus",
+  "mode": "adoption",
+  "name": "ayan-mullick-sandbox-nonprod-subscription",
+  "scope": "subscription",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "nonprod",
+  "status": "disabled",
+  "subscriptionId": "bd0cc3b6-d6f2-42b8-9f71-32af1e864dbc"
+}

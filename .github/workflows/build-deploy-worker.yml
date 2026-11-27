@@ -1,0 +1,350 @@
+name: build-deploy-worker
+
+# Reusable workflow for golden-paths/build-deploy/worker (S6.2).
+# Same deploy model as build-deploy-api-service.yml (Container Apps
+# default, Git-triggered declarative apply — see that workflow's header
+# comment for the GitOps-vs-Container-Apps reasoning) — the only
+# difference is a worker has no inbound HTTP ingress, so there's no
+# target-port/ingress configuration here.
+#
+# Alerts are not deployed here (v2): the app's pike-platform unit
+# creates them, because v1's `alerts` job couldn't check out the private
+# pike-platform repo from a caller's run (GAPS.md #115). See
+# build-deploy-api-service.yml's header, and
+# docs/runbooks/container-apps.md for what to do when one fires.
+#
+# Deploys of the same app to the same environment queue rather than
+# overlap (`concurrency` on the deploy job).
+#
+# Consuming repos (the calling job must grant the same permissions as
+# build-deploy-api-service.yml's example, including `actions: read`):
+#   uses: PikeElectric/pike-platform/.github/workflows/build-deploy-worker.yml@v2
+#   with:
+#     dockerfile-path: services/my-worker/Dockerfile
+#     app-name: my-worker
+#     environment: dev
+#     acr-login-server: pikeacr.azurecr.io
+#     container-apps-environment-name: cae-field-services-dev
+#     resource-group: rg-field-services-dev
+#     cost-center: CC-FIELDSERVICES
+#     owner: field-services-team
+#     vars-prefix: MY_WORKER_   # reads MY_WORKER_AZURE_CLIENT_ID etc. from the `dev` environment
+
+on:
+  workflow_call:
+    inputs:
+      dockerfile-path:
+        required: true
+        type: string
+      context-path:
+        required: false
+        type: string
+        default: "."
+      app-name:
+        required: true
+        type: string
+      environment:
+        required: true
+        type: string
+      cost-center:
+        description: "CostCenter tag on the Container App (e.g. CC-FIELDSERVICES). Tags are applied on create and on every update."
+        required: false
+        type: string
+        default: ""
+      owner:
+        description: "Owner tag on the Container App (a team, not a person)."
+        required: false
+        type: string
+        default: ""
+      acr-login-server:
+        required: true
+        type: string
+      container-apps-environment-name:
+        required: true
+        type: string
+      resource-group:
+        required: true
+        type: string
+      min-replicas:
+        required: false
+        type: number
+        default: 0
+      max-replicas:
+        required: false
+        type: number
+        default: 3
+      cpu:
+        required: false
+        type: string
+        default: "0.5"
+      memory:
+        required: false
+        type: string
+        default: "1Gi"
+      config-file:
+        description: "Path in your repo to this app's runtime config for this environment, e.g. services/my-app/deploy/dev.yaml. YAML with two optional maps: `env` (variable: plain value) and `secrets` (variable: name of a secret in the app's own Key Vault, from app-platform-stack). Applied on every deploy and declarative: variables not in the file are removed from the app. An optional `scale` map (v2.3.0) sets min/max replicas, at most 30, and KEDA rules instead of the min-replicas/max-replicas inputs; see golden-paths/build-deploy/README.md. Empty (the default) leaves the app's variables alone."
+        required: false
+        type: string
+        default: ""
+      key-vault-name:
+        description: "Overrides <vars-prefix>AZURE_KEY_VAULT_NAME: the app's own vault (app-platform-stack's keyVaultName output). Only needed when config-file has secrets."
+        required: false
+        type: string
+        default: ""
+      platform-bindings:
+        description: "true also sets the values in the platform-bindings secret the platform writes into the app's own vault (plan B0d): Service Bus namespace and entities, App Insights connection string, AZURE_CLIENT_ID. Needs config-file, which can't also set those variables. false (the default) leaves config-file as it is."
+        required: false
+        type: boolean
+        default: false
+      vars-prefix:
+        description: "Prefix for the GitHub variables this workflow reads when client-id, deploy-identity-resource-id, tenant-id or subscription-id aren't passed, e.g. 'HCM_EXTRACTOR_' reads HCM_EXTRACTOR_AZURE_CLIENT_ID. Set those variables on the GitHub environment named by `environment`, so the same caller works unchanged in dev, qa, uat and prod. Tenant and subscription also fall back to unprefixed AZURE_TENANT_ID / AZURE_SUBSCRIPTION_ID. Empty (the default) reads the unprefixed names, for a repo with one app."
+        required: false
+        type: string
+        default: ""
+      client-id:
+        description: "Overrides <vars-prefix>AZURE_CLIENT_ID."
+        required: false
+        type: string
+        default: ""
+      tenant-id:
+        description: "Overrides <vars-prefix>AZURE_TENANT_ID / AZURE_TENANT_ID."
+        required: false
+        type: string
+        default: ""
+      subscription-id:
+        description: "Overrides <vars-prefix>AZURE_SUBSCRIPTION_ID / AZURE_SUBSCRIPTION_ID."
+        required: false
+        type: string
+        default: ""
+      deploy-identity-resource-id:
+        description: "Full resource ID of the app-platform-stack deploy identity (its deployIdentityId output, not client-id — that's the AAD app ID, this needs the Azure resource ID). This identity already has AcrPull/AcrPush on the registry (modules/container-registry/acr-pull-assignment.bicep, granted at app-stack deploy time, platform-owned) — the app reuses it for registry auth instead of a fresh system-assigned identity, since --registry-identity system's own role-assignment convenience doesn't reliably resolve a registry living in a different resource group than the app (confirmed live, GAPS.md #118)."
+        required: false
+        type: string
+        default: ""
+      source-acr-login-server:
+        description: "ADR-0004 promotion mode: set to promote an already-built image from this domain's Non-Prod registry into acr-login-server (Prod) via `az acr import`, instead of building/pushing a new one. Leave empty for a normal build (the default, unchanged behavior)."
+        required: false
+        type: string
+        default: ""
+      source-image-tag:
+        description: "Tag to promote from source-acr-login-server — defaults to this commit's SHA, but a promotion run triggered separately from the original non-prod build may need to name an earlier commit's tag explicitly."
+        required: false
+        type: string
+        default: ""
+      promotion-client-id:
+        description: "Client ID of a distinct OIDC identity scoped to AcrPull on the Non-Prod registry and AcrPush on the Prod registry only (ADR-0004) — required when source-acr-login-server is set. Never the same identity as client-id above, which is scoped to the deploy target's subscription generally, not cross-registry import specifically."
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  actions: read
+  contents: read
+  id-token: write
+  attestations: write
+  security-events: write
+
+jobs:
+  build-scan-push:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    outputs:
+      digest: ${{ steps.core.outputs.digest }}
+      image: ${{ steps.core.outputs.image }}
+    env:
+      # Inputs win; otherwise the caller's variables, read from this job's
+      # GitHub environment (a calling job can't set `environment:` itself,
+      # GAPS.md #114, so environment-scoped variables only reach here).
+      CLIENT_ID: ${{ inputs.client-id || vars[format('{0}AZURE_CLIENT_ID', inputs.vars-prefix)] }}
+      TENANT_ID: ${{ inputs.tenant-id || vars[format('{0}AZURE_TENANT_ID', inputs.vars-prefix)] || vars.AZURE_TENANT_ID }}
+      SUBSCRIPTION_ID: ${{ inputs.subscription-id || vars[format('{0}AZURE_SUBSCRIPTION_ID', inputs.vars-prefix)] || vars.AZURE_SUBSCRIPTION_ID }}
+      DEPLOY_IDENTITY_ID: ${{ inputs.deploy-identity-resource-id || vars[format('{0}AZURE_DEPLOY_IDENTITY_ID', inputs.vars-prefix)] }}
+    steps:
+      - name: Check the Azure identity is configured
+        run: |
+          missing=""
+          [ -n "$CLIENT_ID" ] || missing="$missing ${{ inputs.vars-prefix }}AZURE_CLIENT_ID"
+          [ -n "$TENANT_ID" ] || missing="$missing AZURE_TENANT_ID"
+          [ -n "$SUBSCRIPTION_ID" ] || missing="$missing AZURE_SUBSCRIPTION_ID"
+          [ -n "$DEPLOY_IDENTITY_ID" ] || missing="$missing ${{ inputs.vars-prefix }}AZURE_DEPLOY_IDENTITY_ID"
+          if [ -n "$missing" ]; then
+            echo "::error::Set these variables on the '${{ inputs.environment }}' GitHub environment (or pass the matching inputs):$missing"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7
+        if: inputs.source-acr-login-server == ''
+
+      # Build, scan and push (or promote) live in the shared composite
+      # action (.github/actions/build-scan-push); this job only supplies
+      # the archetype's inputs.
+      - name: Build, scan and push (or promote)
+        id: core
+        uses: PikeElectric/pike-platform/.github/actions/build-scan-push@main
+        with:
+          acr-login-server: ${{ inputs.acr-login-server }}
+          app-name: ${{ inputs.app-name }}
+          dockerfile-path: ${{ inputs.dockerfile-path }}
+          context-path: ${{ inputs.context-path }}
+          client-id: ${{ env.CLIENT_ID }}
+          tenant-id: ${{ env.TENANT_ID }}
+          subscription-id: ${{ env.SUBSCRIPTION_ID }}
+          source-acr-login-server: ${{ inputs.source-acr-login-server }}
+          source-image-tag: ${{ inputs.source-image-tag }}
+          promotion-client-id: ${{ inputs.promotion-client-id }}
+
+  deploy:
+    needs: build-scan-push
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    concurrency:
+      group: pike-deploy-${{ github.repository }}-${{ inputs.app-name }}-${{ inputs.environment }}
+      cancel-in-progress: false
+    env:
+      # Inputs win; otherwise the caller's variables, read from this job's
+      # GitHub environment (a calling job can't set `environment:` itself,
+      # GAPS.md #114, so environment-scoped variables only reach here).
+      CLIENT_ID: ${{ inputs.client-id || vars[format('{0}AZURE_CLIENT_ID', inputs.vars-prefix)] }}
+      TENANT_ID: ${{ inputs.tenant-id || vars[format('{0}AZURE_TENANT_ID', inputs.vars-prefix)] || vars.AZURE_TENANT_ID }}
+      SUBSCRIPTION_ID: ${{ inputs.subscription-id || vars[format('{0}AZURE_SUBSCRIPTION_ID', inputs.vars-prefix)] || vars.AZURE_SUBSCRIPTION_ID }}
+      DEPLOY_IDENTITY_ID: ${{ inputs.deploy-identity-resource-id || vars[format('{0}AZURE_DEPLOY_IDENTITY_ID', inputs.vars-prefix)] }}
+      KEY_VAULT_NAME: ${{ inputs.key-vault-name || vars[format('{0}AZURE_KEY_VAULT_NAME', inputs.vars-prefix)] }}
+    steps:
+      - name: Reject platform-bindings without config-file
+        # Bindings are applied by the runtime-config step, which runs only
+        # with config-file; without this they'd be skipped silently.
+        if: inputs.platform-bindings && inputs.config-file == ''
+        run: |
+          echo "::error::platform-bindings needs config-file: the bindings are applied with the runtime config file."
+          exit 1
+
+      - name: Check the Azure identity is configured
+        run: |
+          missing=""
+          [ -n "$CLIENT_ID" ] || missing="$missing ${{ inputs.vars-prefix }}AZURE_CLIENT_ID"
+          [ -n "$TENANT_ID" ] || missing="$missing AZURE_TENANT_ID"
+          [ -n "$SUBSCRIPTION_ID" ] || missing="$missing AZURE_SUBSCRIPTION_ID"
+          [ -n "$DEPLOY_IDENTITY_ID" ] || missing="$missing ${{ inputs.vars-prefix }}AZURE_DEPLOY_IDENTITY_ID"
+          if [ -n "$missing" ]; then
+            echo "::error::Set these variables on the '${{ inputs.environment }}' GitHub environment (or pass the matching inputs):$missing"
+            exit 1
+          fi
+
+      # Only needed to read the runtime config file from the caller's repo.
+      - uses: actions/checkout@v7
+        if: inputs.config-file != ''
+
+      - name: Check replica inputs
+        # The same ceiling as config-file's `scale`
+        # (SCALE_MAX_REPLICAS_CEILING in .github/actions/runtime-config):
+        # without `scale` these inputs are what the app gets (GAPS.md #197).
+        env:
+          MIN: ${{ inputs.min-replicas }}
+          MAX: ${{ inputs.max-replicas }}
+        run: |
+          ceiling=30
+          if [ "$MIN" -lt 0 ] || [ "$MAX" -lt 1 ] || [ "$MAX" -gt "$ceiling" ] || [ "$MIN" -gt "$MAX" ]; then
+            echo "::error::min-replicas ($MIN) and max-replicas ($MAX) must satisfy 0 <= min <= max, 1 <= max <= $ceiling"
+            exit 1
+          fi
+
+      - name: Azure login (OIDC)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ env.CLIENT_ID }}
+          tenant-id: ${{ env.TENANT_ID }}
+          subscription-id: ${{ env.SUBSCRIPTION_ID }}
+
+      - name: Deploy to Container Apps (create or update, no ingress)
+        # Size and scale inputs apply on every deploy, not just the first
+        # (v1 ignored them after create).
+        uses: azure/cli@v3
+        with:
+          inlineScript: |
+            IMAGE="${{ needs.build-scan-push.outputs.image }}"
+            TAGS=(Environment="${{ inputs.environment }}" Application="${{ inputs.app-name }}")
+            [ -n "${{ inputs.cost-center }}" ] && TAGS+=(CostCenter="${{ inputs.cost-center }}")
+            [ -n "${{ inputs.owner }}" ] && TAGS+=(Owner="${{ inputs.owner }}")
+            if az containerapp show --name "${{ inputs.app-name }}" --resource-group "${{ inputs.resource-group }}" &>/dev/null; then
+              az containerapp update \
+                --name "${{ inputs.app-name }}" \
+                --resource-group "${{ inputs.resource-group }}" \
+                --image "$IMAGE" \
+                --min-replicas ${{ inputs.min-replicas }} \
+                --max-replicas ${{ inputs.max-replicas }} \
+                --cpu ${{ inputs.cpu }} \
+                --memory ${{ inputs.memory }} \
+                --tags "${TAGS[@]}"
+            else
+              az containerapp create \
+                --name "${{ inputs.app-name }}" \
+                --resource-group "${{ inputs.resource-group }}" \
+                --environment "${{ inputs.container-apps-environment-name }}" \
+                --image "$IMAGE" \
+                --user-assigned "${{ env.DEPLOY_IDENTITY_ID }}" \
+                --registry-server "${{ inputs.acr-login-server }}" \
+                --registry-identity "${{ env.DEPLOY_IDENTITY_ID }}" \
+                --min-replicas ${{ inputs.min-replicas }} \
+                --max-replicas ${{ inputs.max-replicas }} \
+                --cpu ${{ inputs.cpu }} \
+                --memory ${{ inputs.memory }} \
+                --tags "${TAGS[@]}"
+            fi
+
+      - name: Attach deploy identity and configure registry auth (create and update)
+        uses: azure/cli@v3
+        with:
+          # The create branch above already passes --user-assigned /
+          # --registry-identity so a brand-new app has working registry
+          # auth before Azure's synchronous image-pull validation at
+          # create time (a private ACR otherwise hard-fails
+          # `containerapp create` on first-ever deploy). This step still
+          # runs unconditionally on every deploy -- it's the only thing
+          # that runs at all on the update branch, and it self-heals an
+          # app any prior run left half-configured. See
+          # build-deploy-container-apps-job.yml's identical step
+          # (GAPS.md #118) for why plain --registry-identity system
+          # isn't used instead: it tries to auto-grant AcrPull to a
+          # brand-new system-assigned identity, but silently fails to
+          # resolve a registry living in a different resource group than
+          # the app -- reusing the deploy identity sidesteps this
+          # entirely (already has AcrPull/AcrPush via
+          # modules/container-registry/acr-pull-assignment.bicep, a
+          # platform-level grant, not something this pipeline needs to
+          # create at runtime).
+          inlineScript: |
+            az containerapp identity assign \
+              --name "${{ inputs.app-name }}" \
+              --resource-group "${{ inputs.resource-group }}" \
+              --user-assigned "${{ env.DEPLOY_IDENTITY_ID }}"
+            az containerapp registry set \
+              --name "${{ inputs.app-name }}" \
+              --resource-group "${{ inputs.resource-group }}" \
+              --server "${{ inputs.acr-login-server }}" \
+              --identity "${{ env.DEPLOY_IDENTITY_ID }}"
+
+      - name: Add the Container Apps CLI extension
+        # The steps below use the runner's own az, which installs extensions
+        # on first use only after a prompt it can't show in CI.
+        if: inputs.config-file != ''
+        run: az extension add --name containerapp --upgrade --only-show-errors --output none
+
+      - name: Apply runtime config (env vars and Key Vault references)
+        # Shared composite action (.github/actions/runtime-config). The
+        # deploy identity reads the referenced secrets at run time; it has
+        # Key Vault Secrets User on the app's vault (app-platform-stack).
+        # The file's optional `scale` (plan B1) replaces the min/max-replicas
+        # inputs and sets KEDA rules that authenticate as that identity.
+        if: inputs.config-file != ''
+        uses: PikeElectric/pike-platform/.github/actions/runtime-config@main
+        with:
+          config-file: ${{ inputs.config-file }}
+          app-kind: containerapp
+          app-name: ${{ inputs.app-name }}
+          resource-group: ${{ inputs.resource-group }}
+          key-vault-name: ${{ env.KEY_VAULT_NAME }}
+          deploy-identity-id: ${{ env.DEPLOY_IDENTITY_ID }}
+          platform-bindings: ${{ inputs.platform-bindings }}
+          http-ingress: "false"
+          vars-prefix: ${{ inputs.vars-prefix }}
+          environment: ${{ inputs.environment }}

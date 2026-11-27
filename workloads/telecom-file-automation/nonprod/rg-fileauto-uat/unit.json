@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "telecom-file-automation-nonprod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "telecom-file-automation-nonprod-rg-fileauto-uat",
+  "resourceGroup": "rg-fileauto-uat",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "nonprod",
+  "subscriptionId": "daeadf92-bc16-4200-bd3b-c4f2c10820bf"
+}

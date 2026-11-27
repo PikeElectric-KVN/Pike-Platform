@@ -1,0 +1,9 @@
+# Pike golden path: new-service / worker-python (v1.0.0).
+# What the worker needs at runtime; the image installs only this file.
+# Direct dependencies, pinned exactly (docs/dependency-version-policy.md,
+# "Libraries in templates"), the same versions as containerize-service
+# python. opentelemetry-api is the version the Distro's SDK pins, so
+# main.py's tracer and the Distro share one.
+azure-monitor-opentelemetry==1.8.11
+azure-identity==1.27.0
+opentelemetry-api==1.45.2

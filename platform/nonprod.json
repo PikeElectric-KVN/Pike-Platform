@@ -1,0 +1,42 @@
+{
+  "$schema": "./band.schema.json",
+  "band": "nonprod",
+  "hubVirtualNetwork": {
+    "subscriptionId": "dd3b0df5-64b5-4957-91d9-460799751de0",
+    "resourceGroupName": "rg-hub-network",
+    "name": "vnet-hub"
+  },
+  "hubFirewall": {
+    "subscriptionId": "dd3b0df5-64b5-4957-91d9-460799751de0",
+    "resourceGroupName": "rg-hub-network",
+    "name": "fw-hub",
+    "privateIpAddress": "10.240.255.4"
+  },
+  "logAnalyticsWorkspace": {
+    "subscriptionId": "dd3b0df5-64b5-4957-91d9-460799751de0",
+    "resourceGroupName": "rg-platform-logs",
+    "name": "law-platform-nonprod"
+  },
+  "privateDnsZones": {
+    "subscriptionId": "dd3b0df5-64b5-4957-91d9-460799751de0",
+    "resourceGroupName": "rg-dns-privatelink",
+    "zones": {
+      "privatelink.postgres.database.azure.com": {
+        "subscriptionId": "dd3b0df5-64b5-4957-91d9-460799751de0",
+        "resourceGroupName": "rg-dns-privatelink"
+      },
+      "privatelink.vaultcore.azure.net": {
+        "subscriptionId": "b0581a21-6e46-4017-b0f1-3530d11b35b3",
+        "resourceGroupName": "vNet-DevTest-EDW"
+      },
+      "privatelink.blob.core.windows.net": {
+        "subscriptionId": "b0581a21-6e46-4017-b0f1-3530d11b35b3",
+        "resourceGroupName": "pike-network-group"
+      },
+      "privatelink.file.core.windows.net": {
+        "subscriptionId": "b0581a21-6e46-4017-b0f1-3530d11b35b3",
+        "resourceGroupName": "core-shared"
+      }
+    }
+  }
+}

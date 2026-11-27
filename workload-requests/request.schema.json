@@ -1,0 +1,564 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Workload request",
+  "description": "An app team's request for a workload's platform stack (modules/app-platform-stack): its own Key Vault and GitHub OIDC deploy identity per environment, on the domain's shared Container Apps environment and registry. Lives at workload-requests/<domain>/<workload>.json. ci/units/generate-from-request.sh expands it into one deployment unit per environment using domains/<domain>.json; the units are committed and deploy as usual (ADR-0012). The IDs (githubRepoId, secretsOfficers[].objectId) are filled in by `generate-from-request.sh --resolve`, never typed by hand.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "workload",
+    "applicationName",
+    "owner",
+    "costCenter",
+    "environments",
+    "githubRepo",
+    "secretsOfficers"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "workload": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,22}[a-z0-9]$",
+      "description": "Short lowercase name; must match the file name. Becomes rg-<workload>-<env>, and the module's appName unless components name it."
+    },
+    "applicationName": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Human-readable name (the Application tag)."
+    },
+    "owner": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$",
+      "description": "Owning team, not a person (the Owner tag)."
+    },
+    "costCenter": {
+      "type": "string",
+      "pattern": "^CC-[A-Z0-9-]+$",
+      "description": "The CostCenter tag."
+    },
+    "environments": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "dev",
+          "qa",
+          "uat",
+          "prod"
+        ]
+      },
+      "description": "Each must be a tier in domains/<domain>.json."
+    },
+    "githubRepo": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]+$",
+      "description": "Repo name in the domain's GitHub org, without the org."
+    },
+    "githubRepoId": {
+      "type": "string",
+      "pattern": "^[0-9]+$",
+      "description": "Filled in by --resolve."
+    },
+    "components": {
+      "type": "array",
+      "minItems": 1,
+      "description": "The workload's deployable parts, each with its own identity and Key Vault (D-COMPONENTS, ADR-0012). Leave it out for a single app: the request is then one implicit component named after the workload. What the workload owns stays at workload level; what each component may do with it belongs to the component. One component renders today; several validate but don't render until the workload-stack module exists.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "archetype"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,22}[a-z0-9]$",
+            "description": "Short lowercase name, unique in the request. Becomes the module's appName (its identity and Key Vault names)."
+          },
+          "archetype": {
+            "enum": [
+              "api-service",
+              "worker",
+              "container-apps-job",
+              "static-frontend"
+            ],
+            "description": "The golden-paths/build-deploy workflow that deploys it."
+          },
+          "secrets": {
+            "enum": [
+              "read",
+              "readwrite"
+            ],
+            "default": "read",
+            "description": "Its access to its own Key Vault. readwrite is for a component that writes or rotates its own secrets at runtime; otherwise people seed the values."
+          },
+          "alerts": {
+            "type": "boolean",
+            "default": false,
+            "description": "Run alerts on this component's Container Apps Job (container-apps-job only), emailed to monitoring.alertEmails: an execution failed (retries exhausted on a non-zero exit, or past its timeout), and, with the job's missedRunAlertHours, no successful execution in that many hours. They're log alerts on the domain's Container Apps environment (modules/alerts-job-runs), so they deploy before the job's first deploy. The job is the one named like the component. Container App alerts (api-service, worker) come with Tier 1 monitoring (ADR-0014)."
+          }
+        }
+      }
+    },
+    "secretsOfficers": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Who may seed and rotate the app's secrets (Key Vault Secrets Officer). Prefer an Entra group. All entries must be the same type.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Entra group display name, or a user's UPN when type is User."
+          },
+          "type": {
+            "enum": [
+              "Group",
+              "User"
+            ],
+            "default": "Group"
+          },
+          "objectId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "description": "Filled in by --resolve."
+          }
+        }
+      }
+    },
+    "developers": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ],
+      "description": "Optional. The app team's developers, as ONE Entra group, never individual users: standing read in non-prod (dev, qa, uat) only, so they can debug their own app. The group gets Reader on each of the app's non-prod resource groups and Log Analytics Reader on the domain tier's Log Analytics workspace. Nothing in prod, and no write, data-plane, Key Vault or secret access anywhere. Removing it later stops granting; existing assignments stay until the cloud team removes them.",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Entra group display name."
+        },
+        "type": {
+          "const": "Group",
+          "default": "Group",
+          "description": "Always Group: developer read is never granted to a person directly."
+        },
+        "objectId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "description": "Filled in by --resolve."
+        }
+      }
+    },
+    "monitoring": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "alertEmails"
+      ],
+      "description": "Optional for now: where the app's alerts go. Each environment gets an action group (modules/action-group) emailing these addresses, which every alert of a component with alerts: true notifies. Required once Tier 1 monitoring lands (ADR-0014).",
+      "properties": {
+        "alertEmails": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "uniqueItems": true,
+          "description": "1 to 10 email addresses that receive the app's alerts. Prefer team distribution lists or shared mailboxes, so alerts still reach someone when a person is away or leaves.",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}$"
+          }
+        }
+      }
+    },
+    "prod": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "resilience"
+      ],
+      "description": "Prod only: what the workload needs if it loses its region (Container-Apps-Implementation-Strategy.md §2.5). Leave it out and prod gets zonal, the default. Non-prod is fixed low-cost and states nothing. The engine compares it with every shared resource the request uses (its domain's Service Bus namespace, for messaging) and refuses a request one can't serve: it never raises a shared resource (G4). The domain's business owner states the figures; the cloud team approves anything above zonal in the PR (D-RTO).",
+      "properties": {
+        "resilience": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "profile"
+          ],
+          "properties": {
+            "profile": {
+              "enum": [
+                "zonal",
+                "regional-dr",
+                "active-active"
+              ],
+              "description": "zonal (the default): zone-redundant in the primary region, restore from geo-backup after a regional outage. regional-dr: a warm standby in the secondary region. active-active: both regions serve; an exception path with Security sign-off."
+            },
+            "rtoMinutes": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "The longest the workload may be down after losing its primary region, in minutes."
+            },
+            "rpoMinutes": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "The most data, in minutes, it may lose then."
+            },
+            "justification": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Why the workload needs more than zonal: required above zonal, and it lands in the PR as the record of the cost decision."
+            }
+          }
+        }
+      }
+    },
+    "jobs": {
+      "type": "array",
+      "minItems": 1,
+      "description": "The workload's Container Apps Jobs and when each runs (capabilities/jobs, ADR-0013). The job's unit owns its trigger and timeout: deploy with build-deploy's trigger-type: Registry so a deploy leaves them alone. Schedules are UTC. Removing a job from here stops managing its trigger; the job keeps its last trigger until its app removes it.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "trigger",
+          "timeoutSeconds"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,30}[a-z0-9]$",
+            "description": "The Container Apps Job's name, as its deploy creates it, e.g. 'nightly-export'. Unique in the request."
+          },
+          "component": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,30}[a-z0-9]$",
+            "description": "The component whose identity the job runs as, when that isn't the job's own name (several jobs from one component, each with its own run mode). Omitted: the component named like the job."
+          },
+          "trigger": {
+            "enum": [
+              "schedule",
+              "manual",
+              "event"
+            ],
+            "description": "schedule: runs on cron. manual: runs only when started (the run-job dispatch, or run-after-deploy). event: KEDA starts an execution per Service Bus message; its rules stay in the job's config-file scale section (build-deploy trigger-type: Event)."
+          },
+          "cron": {
+            "type": "string",
+            "pattern": "^[0-9*,/-]+( [0-9*,/-]+){4}$",
+            "description": "Five-field cron, UTC, e.g. '0 2 * * *'. Only with trigger schedule, and required there."
+          },
+          "timeoutSeconds": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 86400,
+            "description": "The longest one execution may run before Container Apps stops it (the job's replicaTimeout)."
+          },
+          "after": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,30}[a-z0-9]$"
+            },
+            "description": "Jobs in this request that should finish first, with no cycles; never an event job. Each chain of after is one DAG in the band's Airflow (ADR-0013 Phase 3). Until its jobs set orchestrator, Azure's cron still starts them by clock offset, and the DAG only runs the chain in order when someone triggers it."
+          },
+          "orchestrator": {
+            "enum": [
+              "airflow"
+            ],
+            "description": "airflow: the band's Airflow starts this job (ADR-0013 Phase 3), and its trigger in Azure becomes Manual, so only one thing ever starts it. Set it on every job of a chain at once: a first job keeps its schedule trigger and cron (the DAG's schedule), a job with after is trigger manual (Airflow starts it once every job it runs after has succeeded). Non-prod only until prod Airflow (Phase 4). Omitted: Azure's own trigger starts the job."
+          },
+          "missedRunAlertHours": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 48,
+            "description": "Alert when no execution of this job has completed successfully for this many hours. Only on a job that runs on its own (trigger schedule, or orchestrator airflow), named like its component, whose component has alerts: true. Make it longer than the gap between runs plus the longest run, e.g. 3 for a job every 2 hours that takes up to an hour."
+          },
+          "environments": {
+            "type": "object",
+            "minProperties": 1,
+            "propertyNames": {
+              "pattern": "^[a-z][a-z0-9]{1,9}$"
+            },
+            "additionalProperties": {
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": false,
+              "properties": {
+                "trigger": {
+                  "enum": [
+                    "schedule",
+                    "manual",
+                    "event"
+                  ]
+                },
+                "cron": {
+                  "type": "string",
+                  "pattern": "^[0-9*,/-]+( [0-9*,/-]+){4}$"
+                },
+                "timeoutSeconds": {
+                  "type": "integer",
+                  "minimum": 60,
+                  "maximum": 86400
+                },
+                "orchestrator": {
+                  "enum": [
+                    "airflow"
+                  ]
+                },
+                "missedRunAlertHours": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 48
+                }
+              }
+            },
+            "description": "Settings that differ in some environments, keyed by environment (one of the request's), e.g. {\"uat\": {\"trigger\": \"schedule\", \"cron\": \"0 */2 * * *\", \"orchestrator\": \"airflow\"}}: a job that runs on its own in one tier and only when started in the others. Each entry may set trigger, cron, timeoutSeconds, orchestrator and missedRunAlertHours, over the job's own; a trigger without a cron drops the job's cron there. The name, component and after stay the same everywhere."
+          }
+        },
+        "if": {
+          "properties": {
+            "trigger": {
+              "const": "schedule"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "cron"
+          ]
+        },
+        "else": {
+          "not": {
+            "required": [
+              "cron"
+            ]
+          }
+        }
+      },
+      "x-capability": "jobs"
+    },
+    "messaging": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "description": "Service Bus queues and topics the workload owns, in the domain's namespace for each environment, and which components may send or listen on each (capabilities/messaging). Names are unique in the domain. send gives Azure Service Bus Data Sender, listen gives Data Receiver, on that entity only, to the component's identity. Removing an entity or an access later only stops managing it: it and its access stay in Azure until the cloud team removes them.",
+      "properties": {
+        "queues": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Point-to-point queues: one message, one receiver.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,48}[a-z0-9]$",
+                "description": "Queue name, lowercase, unique in the domain, e.g. 'work-items'."
+              },
+              "send": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,22}[a-z0-9]$"
+                },
+                "description": "Components that send to the queue."
+              },
+              "listen": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,22}[a-z0-9]$"
+                },
+                "description": "Components that receive from the queue."
+              }
+            }
+          }
+        },
+        "topics": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Publish-subscribe topics: every subscription gets its own copy of each message.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "subscriptions"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,48}[a-z0-9]$",
+                "description": "Topic name, lowercase, unique in the domain, e.g. 'crew-changes'."
+              },
+              "send": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,22}[a-z0-9]$"
+                },
+                "description": "Components that publish to the topic."
+              },
+              "subscriptions": {
+                "type": "array",
+                "minItems": 1,
+                "description": "The topic's subscriptions, usually one per consumer.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "name"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{0,48}[a-z0-9]$",
+                      "description": "Subscription name, unique in the topic, usually the consuming component."
+                    },
+                    "listen": {
+                      "type": "array",
+                      "minItems": 1,
+                      "uniqueItems": true,
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{1,22}[a-z0-9]$"
+                      },
+                      "description": "Components that receive from this subscription."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "x-capability": "messaging"
+    },
+    "archive": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Archive the workload's message payloads (capabilities/payload-archive): a blob container named after the workload in the domain's archive account for each environment, which every component of the request reads and writes (Storage Blob Data Contributor on that container only). Store payloads at yyyy/mm/dd/<correlationId>/<step>.json and log the blob URI, not the payload. Blobs move to cool, then cold, and are deleted by age; the account's lifecycle policy does it, not the app. No SKU, network, key, SAS or immutability settings: the platform supplies them. Removing the section later only stops managing the container: it stays in Azure, and its blobs until the lifecycle deletes them.",
+      "properties": {
+        "retention": {
+          "enum": [
+            "short",
+            "standard"
+          ],
+          "default": "standard",
+          "description": "How long payloads are kept (capabilities/storage retention.profiles): short (cool after 7 days, deleted after 30) or standard (cool after 7, cold after 90, deleted after 365; the default). Dev and qa are always short. In uat and prod it must be what the tier's archive account keeps: one account per domain tier has one lifecycle, so a different retention is refused, not applied (ask the cloud team, docs/capability-intake.md). No immutable (WORM) option until D-RET is decided."
+        }
+      },
+      "x-capability": "payload-archive"
+    },
+    "database": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "engine"
+      ],
+      "description": "A Postgres Flexible Server for the workload, in its own unit for each environment (plan P3, capabilities/postgresql-flexible-server), with one database named <workload>-db. Entra ID only, no public access, in the domain tier's delegated subnet. Its Entra admin is a migrate identity, id-migrate-<component>-<env>, which trusts only the app repo's `migrate` GitHub environment: schema changes run from there, and neither the app nor any person holds server admin. The subnet, DNS zone and size come from the platform; there are no admin, network, SKU, password or high-availability fields. Extensions the app creates are asked for in `extensions`.",
+      "properties": {
+        "engine": {
+          "enum": [
+            "postgresql-flexible-server"
+          ],
+          "description": "The database engine. Only postgresql-flexible-server for now; Azure SQL Database through a request isn't built yet."
+        },
+        "profile": {
+          "enum": [
+            "dev-small",
+            "dev-general-purpose",
+            "prod-standard"
+          ],
+          "description": "A catalog profile (get_capabilities, database engines). Leave it out for the default: dev-small in non-prod. dev-general-purpose is the non-prod fallback for a subscription where Azure won't place Burstable servers. prod-standard is prod's."
+        },
+        "extensions": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "citext",
+              "pg_trgm",
+              "pgcrypto",
+              "uuid-ossp"
+            ]
+          },
+          "description": "Postgres extensions the app's migrations create (CREATE EXTENSION). Azure lets a database user create only the extensions on the server's azure.extensions allow-list, which is empty unless set here. Only these are offered; the cloud team adds to the list. Leave it out for none."
+        }
+      },
+      "x-capability": "postgresql-flexible-server"
+    },
+    "storage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "containers"
+      ],
+      "description": "Blob containers the workload owns, in the domain's storage account for each environment, and which components may read or write each (capabilities/storage). Names are unique in the domain. read gives Storage Blob Data Reader, readwrite gives Storage Blob Data Contributor, on that container only, to the component's identity. No SKU, network, key, SAS or public-access settings: the platform supplies them. Removing a container or an access later only stops managing it: it and its data and access stay in Azure until the cloud team removes them.",
+      "properties": {
+        "containers": {
+          "type": "array",
+          "minItems": 1,
+          "description": "The workload's blob containers.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){2,62}$",
+                "description": "Container name: 3-63 lowercase letters, numbers and single dashes, starting and ending with a letter or number, unique in the domain, e.g. 'crew-exports'."
+              },
+              "read": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,22}[a-z0-9]$"
+                },
+                "description": "Components that list and read blobs in the container."
+              },
+              "readwrite": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,22}[a-z0-9]$"
+                },
+                "description": "Components that read, write and delete blobs in the container."
+              }
+            }
+          }
+        }
+      },
+      "x-capability": "storage"
+    }
+  }
+}

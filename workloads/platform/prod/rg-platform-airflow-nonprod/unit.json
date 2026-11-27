@@ -1,0 +1,14 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "name": "platform-prod-rg-platform-airflow-nonprod",
+  "scope": "resourceGroup",
+  "resourceGroup": "rg-platform-airflow-nonprod",
+  "subscriptionId": "dd3b0df5-64b5-4957-91d9-460799751de0",
+  "mode": "managed",
+  "stage": "prod",
+  "stack": { "actionOnUnmanage": "detachAll", "denySettingsMode": "none" },
+  "dependsOn": [
+    "shared-services-prod-subscription",
+    "platform-prod-rg-platform-logs"
+  ]
+}

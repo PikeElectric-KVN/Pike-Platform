@@ -1,0 +1,23 @@
+{
+  "_fixture_note": "Synthetic. The brownfield reset: a VNet codified without one of its live subnets (an Array delta with a child Delete at index 1) and without a portal-added tag. Also carries a benign address-space Modify and a NoEffect read-only delta, which must not be flagged as removals.",
+  "status": "Succeeded",
+  "error": null,
+  "changes": [
+    {
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-fixture/providers/Microsoft.Network/virtualNetworks/vnet-legacy",
+      "changeType": "Modify",
+      "before": {}, "after": {},
+      "delta": [
+        {"path": "tags.createdBy", "propertyChangeType": "Delete", "before": "someone@pike.com", "after": null, "children": null},
+        {"path": "properties.addressSpace.addressPrefixes", "propertyChangeType": "Array", "before": null, "after": null, "children": [
+          {"path": "0", "propertyChangeType": "Modify", "before": "10.1.0.0/16", "after": "10.1.0.0/15", "children": null}
+        ]},
+        {"path": "properties.subnets", "propertyChangeType": "Array", "before": null, "after": null, "children": [
+          {"path": "1", "propertyChangeType": "Delete", "before": {"name": "snet-legacy-app"}, "after": null, "children": null}
+        ]},
+        {"path": "properties.resourceGuid", "propertyChangeType": "NoEffect", "before": "abc", "after": null, "children": null}
+      ],
+      "unsupportedReason": null
+    }
+  ]
+}

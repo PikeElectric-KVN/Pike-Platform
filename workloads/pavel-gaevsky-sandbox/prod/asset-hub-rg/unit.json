@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "pavel-gaevsky-sandbox-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "pavel-gaevsky-sandbox-prod-asset-hub-rg",
+  "resourceGroup": "asset-hub-rg",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "600f0010-8116-467f-b837-7808784ac833"
+}

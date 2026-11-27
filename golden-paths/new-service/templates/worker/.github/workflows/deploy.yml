@@ -1,0 +1,151 @@
+# Pike golden path: new-service / worker — pre-wired deploy workflow.
+# See the api-service template's deploy.yml for the placeholder-token
+# convention; same rules apply here.
+
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  # pike-platform's deploy-units dispatches the first deploy once the app's
+  # Azure identity exists and its dev variables are set (new-app onboarding).
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+  id-token: write
+  attestations: write
+  security-events: write
+
+jobs:
+  # Database migrations (pike-platform plan P3-4; db/README.md). Off unless
+  # the repo has db/migrations/*.sql and this environment has the database
+  # variables pike-platform sets for an app whose workload request has a
+  # database. The Postgres server has no public access, so a GitHub runner
+  # can't reach it: migrate-image deploys db/Dockerfile as a Container Apps
+  # job in the app's resource group (inside the VNet), and migrate runs it
+  # once as the app's migrate identity, the server's Entra admin. The app
+  # deploys only after the migrations succeed.
+  db-check:
+    runs-on: ubuntu-latest
+    environment: __ENVIRONMENT__
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: db
+      - name: Check for migrations and the database variables
+        id: check
+        env:
+          MIGRATE_CLIENT_ID: ${{ vars.AZURE_MIGRATE_CLIENT_ID }}
+          SERVER: ${{ vars.POSTGRES_SERVER_FQDN }}
+          DATABASE: ${{ vars.POSTGRES_DATABASE_NAME }}
+        run: |
+          if ! ls db/migrations/*.sql >/dev/null 2>&1; then
+            echo "No db/migrations/*.sql: nothing to migrate."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          elif [ -z "$MIGRATE_CLIENT_ID" ] || [ -z "$SERVER" ] || [ -z "$DATABASE" ]; then
+            echo "::warning::db/migrations/ has SQL files, but the '__ENVIRONMENT__' environment has no AZURE_MIGRATE_CLIENT_ID, POSTGRES_SERVER_FQDN and POSTGRES_DATABASE_NAME, so the migrations were skipped. pike-platform sets them when the app's workload request has a database."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  migrate-image:
+    needs: db-check
+    if: needs.db-check.outputs.enabled == 'true'
+    uses: PikeElectric/pike-platform/.github/workflows/build-deploy-container-apps-job.yml@v2
+    with:
+      dockerfile-path: db/Dockerfile
+      app-name: __APP_NAME__-migrate
+      environment: __ENVIRONMENT__
+      cost-center: __COST_CENTER__
+      owner: __OWNER__
+      acr-login-server: __ACR_LOGIN_SERVER__
+      container-apps-environment-name: __CONTAINER_APPS_ENVIRONMENT_NAME__
+      resource-group: __RESOURCE_GROUP__
+      # Runs only when the migrate job starts it.
+      trigger-type: Manual
+
+  migrate:
+    needs: migrate-image
+    runs-on: ubuntu-latest
+    environment: __ENVIRONMENT__
+    concurrency:
+      group: pike-migrate-${{ github.repository }}-__ENVIRONMENT__
+      cancel-in-progress: false
+    env:
+      JOB: __APP_NAME__-migrate
+      RG: __RESOURCE_GROUP__
+      MIGRATE_CLIENT_ID: ${{ vars.AZURE_MIGRATE_CLIENT_ID }}
+      SERVER: ${{ vars.POSTGRES_SERVER_FQDN }}
+      DATABASE: ${{ vars.POSTGRES_DATABASE_NAME }}
+      DEPLOY_IDENTITY_ID: ${{ vars.AZURE_DEPLOY_IDENTITY_ID }}
+    steps:
+      # The deploy identity starts the job; the job itself runs as the
+      # migrate identity, which has no Azure role of its own.
+      - name: Azure login (OIDC)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Run the migrations once, as the migrate identity
+        run: |
+          set -euo pipefail
+          az extension add --name containerapp --upgrade --only-show-errors --output none
+          # The ID only: `-o tsv` prints a one-row [id, name] projection as two
+          # lines, not one tab-separated line (az 2.88), which made the ID
+          # "<id>\n<name>" and identity assign fail BadRequest (2026-11-24).
+          identity_id=$(az identity list --resource-group "$RG" --query "[?clientId=='$MIGRATE_CLIENT_ID'] | [0].id" --output tsv)
+          if [ -z "$identity_id" ]; then
+            echo "::error::No identity with client ID $MIGRATE_CLIENT_ID (AZURE_MIGRATE_CLIENT_ID) in $RG"
+            exit 1
+          fi
+          identity_name="${identity_id##*/}"
+          # Its Entra login name is the identity's name. app_identity is the
+          # role the app runs as (db/README.md).
+          az containerapp job identity assign --name "$JOB" --resource-group "$RG" --user-assigned "$identity_id" --output none
+          az containerapp job update --name "$JOB" --resource-group "$RG" --output none --set-env-vars \
+            "PGHOST=$SERVER" "PGDATABASE=$DATABASE" "PGUSER=$identity_name" "AZURE_CLIENT_ID=$MIGRATE_CLIENT_ID" \
+            "APP_IDENTITY=${DEPLOY_IDENTITY_ID##*/}"
+          execution=$(az containerapp job start --name "$JOB" --resource-group "$RG" --query name --output tsv)
+          echo "Started $execution"
+          deadline=$(( $(date +%s) + 30 * 60 ))
+          while :; do
+            status=$(az containerapp job execution show --name "$JOB" --resource-group "$RG" --job-execution-name "$execution" --query properties.status --output tsv)
+            case "$status" in
+              Succeeded) echo "$execution succeeded"; break ;;
+              Failed|Stopped|Degraded)
+                echo "::error::Migrations failed ($execution ended $status). The job's logs are in the environment's Log Analytics workspace (ContainerAppConsoleLogs_CL, ContainerJobName_s == \"$JOB\")."
+                exit 1 ;;
+            esac
+            if [ "$(date +%s)" -ge "$deadline" ]; then
+              echo "::error::$JOB execution $execution still $status after 30 minutes"
+              exit 1
+            fi
+            sleep 15
+          done
+          echo "Migrations ran as $identity_name: $execution succeeded." >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    # After the migrations, or without them when migrate is skipped.
+    needs: migrate
+    if: ${{ !failure() && !cancelled() }}
+    uses: PikeElectric/pike-platform/.github/workflows/build-deploy-worker.yml@v2
+    with:
+      dockerfile-path: Dockerfile
+      app-name: __APP_NAME__
+      environment: __ENVIRONMENT__
+      cost-center: __COST_CENTER__
+      owner: __OWNER__
+      acr-login-server: __ACR_LOGIN_SERVER__
+      container-apps-environment-name: __CONTAINER_APPS_ENVIRONMENT_NAME__
+      resource-group: __RESOURCE_GROUP__
+      # The Azure identity comes from AZURE_CLIENT_ID, AZURE_TENANT_ID,
+      # AZURE_SUBSCRIPTION_ID and AZURE_DEPLOY_IDENTITY_ID, set as variables on the
+      # GitHub environment named in `environment` (the workflow reads
+      # them itself; v2).

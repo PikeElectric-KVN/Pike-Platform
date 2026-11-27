@@ -1,0 +1,56 @@
+# actionlint settings (https://github.com/rhysd/actionlint/blob/main/docs/config.md),
+# read by iac-ci's workflow-lint job.
+#
+# config-variables lists every vars.* the workflows read, so a misspelt name
+# is an error instead of an empty string. Some are set only in app repos that
+# call the reusable workflows, or are feature flags left unset on purpose.
+# Add a new variable here in the pull request that first reads it.
+config-variables:
+  - AI_AGENT_FACTORY_CLIENT_ID
+  - AI_DEV_FACTORY_APP_ID
+  - APP_SECRET_MONITOR_CLIENT_ID
+  - AZURE_BILLING_SCOPE
+  - AZURE_CLIENT_ID
+  - AZURE_DEPLOY_CLIENT_ID
+  - AZURE_DEPLOY_PROD_CLIENT_ID
+  - AZURE_ONBOARD_CLIENT_ID
+  - AZURE_PIM_CLIENT_ID
+  - AZURE_PLAN_CLIENT_ID
+  - AZURE_PLATFORM_SUBSCRIPTION_ID
+  - AZURE_REQUEST_RESOLVE_CLIENT_ID
+  - AZURE_SUBSCRIPTION_ID
+  - AZURE_SUBSCRIPTION_ID_DEV
+  - AZURE_SUBSCRIPTION_VENDING_CLIENT_ID
+  - AZURE_TENANT_ID
+  - B2_CANARY_AZURE_CLIENT_ID
+  - DEPLOY_FACTS_ENABLED
+  - DEPLOY_WHATIF_ENABLED
+  - DRIFT_DETECT_CONCURRENCY
+  - DRIFT_DETECT_ENABLED
+  - INVENTORY_ENABLED
+  - INVENTORY_MANAGEMENT_GROUP
+  - JIRA_AUTOMATION_EMAIL
+  - JIRA_BASE_URL
+  - LINT_CONCURRENCY
+  - OTEL_CANARY_PYTHON_AZURE_CLIENT_ID
+  - REPO_REQUEST_APP_ID
+  - REQUESTS_APP_ID
+  - RUN_JOB_CLIENT_ID
+  - WHATIF_GATE_CONCURRENCY
+  - WHATIF_SNAPSHOT_ENABLED
+  # Set only in app repos made from golden-paths/new-service/templates (the
+  # values deploy-units' app-outputs lists for the app team), read by the
+  # templates' deploy and promote workflows. build-deploy-tests lints those
+  # templates with this file.
+  - ACR_PROMOTION_CLIENT_ID
+  - AZURE_DEPLOY_IDENTITY_ID
+  - AZURE_MIGRATE_CLIENT_ID
+  - POSTGRES_DATABASE_NAME
+  - POSTGRES_SERVER_FQDN
+  - UAT_RESOURCE_GROUP
+paths:
+  .github/workflows/iac-ci.yml:
+    ignore:
+      # policy-fixtures is switched off with `if: false` on purpose until it
+      # has a sandbox subscription of its own (see the comment above it).
+      - 'constant expression "false" in condition'

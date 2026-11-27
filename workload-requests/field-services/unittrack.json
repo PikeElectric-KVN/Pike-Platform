@@ -1,0 +1,32 @@
+{
+  "$schema": "../request.schema.json",
+  "workload": "unittrack",
+  "applicationName": "UnitTrack Webservice",
+  "owner": "field-services-engineering",
+  "costCenter": "CC-FIELDSERVICES",
+  "environments": [
+    "dev",
+    "qa",
+    "uat",
+    "prod"
+  ],
+  "githubRepo": "UnitTrackWebservice",
+  "secretsOfficers": [
+    {
+      "name": "Azure - Field Services Non-Prod Secrets Officers",
+      "objectId": "7cfa9c32-968e-4d1a-8bbe-c3ff8a4f09ed"
+    }
+  ],
+  "githubRepoId": "196331207",
+  "database": {
+    "engine": "postgresql-flexible-server",
+    "profile": "dev-general-purpose",
+    "extensions": [
+      "citext"
+    ]
+  },
+  "developers": {
+    "name": "Azure - UnitTrack Non-Prod Developers",
+    "objectId": "60a4b938-ecf9-4446-82de-51e4046674d2"
+  }
+}

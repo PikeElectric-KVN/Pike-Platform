@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "boomi-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "boomi-prod-rg-arc-boomi",
+  "resourceGroup": "rg-arc-boomi",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "4b0c63e7-71c0-469b-852c-6785c5c7b31e"
+}

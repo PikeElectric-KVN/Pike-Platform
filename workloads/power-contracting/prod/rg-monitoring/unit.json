@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "power-contracting-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "power-contracting-prod-rg-monitoring",
+  "resourceGroup": "rg-monitoring",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "49521f20-7af0-4335-a130-05f0172def8e"
+}

@@ -1,0 +1,43 @@
+{
+  "properties": {
+    "displayName": "Pike: audit resources missing diagnostic settings",
+    "description": "Audits (does not deny — diagnostic settings are applied as a child resource slightly after the parent, so a hard Deny here creates false failures) resources that should have diagnostics routed to the central Log Analytics workspace but don't. Use this to catch drift from anything deployed outside modules/*, where diagnostics are already wired by default.",
+    "policyType": "Custom",
+    "mode": "Indexed",
+    "parameters": {
+      "effect": {
+        "type": "String",
+        "defaultValue": "AuditIfNotExists",
+        "allowedValues": ["AuditIfNotExists", "Disabled"]
+      },
+      "logAnalyticsWorkspaceId": {
+        "type": "String",
+        "metadata": {
+          "displayName": "Log Analytics workspace resource ID",
+          "strongType": "Microsoft.OperationalInsights/workspaces"
+        }
+      }
+    },
+    "policyRule": {
+      "if": {
+        "field": "type",
+        "in": [
+          "Microsoft.KeyVault/vaults",
+          "Microsoft.Storage/storageAccounts",
+          "Microsoft.ContainerService/managedClusters",
+          "Microsoft.Network/virtualNetworks"
+        ]
+      },
+      "then": {
+        "effect": "[parameters('effect')]",
+        "details": {
+          "type": "Microsoft.Insights/diagnosticSettings",
+          "existenceCondition": {
+            "field": "Microsoft.Insights/diagnosticSettings/workspaceId",
+            "equals": "[parameters('logAnalyticsWorkspaceId')]"
+          }
+        }
+      }
+    }
+  }
+}

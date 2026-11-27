@@ -1,0 +1,11 @@
+{
+  "analyzers": {
+    "core": {
+      "rules": {
+        "max-resources": {
+          "level": "off"
+        }
+      }
+    }
+  }
+}

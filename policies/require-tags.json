@@ -1,0 +1,48 @@
+{
+  "properties": {
+    "displayName": "Pike: require mandatory tags on all resources",
+    "description": "Denies resource creation if CostCenter, Environment, Owner, Application, or ManagedBy tags are missing. See docs/naming-and-tagging.md. The tag set is fixed in the rule, not parameterized: Azure Policy's 'current()' isn't supported inside a 'field' accessor, so a list can't dynamically drive per-tag checks the way allowed-locations.json's allowedLocations does. Change the rule, not a parameter, to change required tags.",
+    "policyType": "Custom",
+    "mode": "Indexed",
+    "parameters": {
+      "effect": {
+        "type": "String",
+        "defaultValue": "Deny",
+        "allowedValues": ["Deny", "Audit", "Disabled"],
+        "metadata": {
+          "displayName": "Effect",
+          "description": "Deny in prod/staging. Use Audit while onboarding a new resource type or team."
+        }
+      }
+    },
+    "policyRule": {
+      "if": {
+        "anyOf": [
+          {
+            "field": "tags['CostCenter']",
+            "exists": "false"
+          },
+          {
+            "field": "tags['Environment']",
+            "exists": "false"
+          },
+          {
+            "field": "tags['Owner']",
+            "exists": "false"
+          },
+          {
+            "field": "tags['Application']",
+            "exists": "false"
+          },
+          {
+            "field": "tags['ManagedBy']",
+            "exists": "false"
+          }
+        ]
+      },
+      "then": {
+        "effect": "[parameters('effect')]"
+      }
+    }
+  }
+}

@@ -1,0 +1,106 @@
+name: containerize-service-scan
+
+# Reusable workflow for golden-paths/containerize-service (S5.3).
+# Consuming repos call this the same way build-deploy's workflows are
+# meant to be consumed (AGENTS.md §2.2):
+#   uses: PikeElectric/pike-platform/.github/workflows/containerize-service-scan.yml@v1
+#   with:
+#     dockerfile-path: dotnet/Dockerfile   # path within the consuming repo
+#     context-path: .
+#     image-name: my-service
+#
+# Gate order: build → Trivy vuln scan (SARIF, uploaded the same way
+# iac-ci.yml's security-scan job does) → push + build-provenance
+# attestation, only once the scan is clean. No base-image allowlist
+# check here (removed 2026-10-20, GAPS.md #115) — it tried to checkout
+# pike-platform (a private repo) from the consuming repo's own run,
+# which the default GITHUB_TOKEN can't do. The build-deploy archetypes
+# solved this by enforcing the allowlist structurally via each domain's
+# own ACR (golden-paths/containerize-service/import-base-images.sh);
+# this workflow pushes to GHCR instead and has no equivalent "domain
+# registry" concept, so that fix doesn't carry over directly — the
+# allowlist isn't enforced here at all right now. Revisit if/when this
+# archetype gets a real consumer (per GAPS.md #107's pattern, none has
+# yet).
+
+on:
+  workflow_call:
+    inputs:
+      dockerfile-path:
+        required: true
+        type: string
+      context-path:
+        required: false
+        type: string
+        default: "."
+      image-name:
+        required: true
+        type: string
+      push:
+        description: "Push to GHCR and attest provenance. False for PR validation, true on merge to main."
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  actions: read
+  contents: read
+  packages: write
+  id-token: write
+  attestations: write
+  security-events: write
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build image (local, not pushed yet)
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ inputs.context-path }}
+          file: ${{ inputs.dockerfile-path }}
+          tags: local/${{ inputs.image-name }}:scan
+          load: true
+          push: false
+
+      - name: Trivy vulnerability scan
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: local/${{ inputs.image-name }}:scan
+          format: sarif
+          output: trivy-results.sarif
+          severity: "CRITICAL,HIGH"
+
+      - name: Upload Trivy SARIF
+        uses: github/codeql-action/upload-sarif@v4
+        if: always()
+        with:
+          sarif_file: trivy-results.sarif
+
+      - name: Log in to GHCR
+        if: inputs.push
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push image
+        id: push
+        if: inputs.push
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ inputs.context-path }}
+          file: ${{ inputs.dockerfile-path }}
+          tags: ghcr.io/${{ github.repository }}/${{ inputs.image-name }}:${{ github.sha }}
+          push: true
+
+      - name: Attest build provenance
+        if: inputs.push
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-name: ghcr.io/${{ github.repository }}/${{ inputs.image-name }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true

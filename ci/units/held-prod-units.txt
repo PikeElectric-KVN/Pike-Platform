@@ -1,0 +1,18 @@
+# pike-platform :: ci/units/held-prod-units.txt
+#
+# Granted prod units that a prod/ release must not deploy yet (Joel,
+# 2026-11-20), one unit name per line, '#' comments. deploy-prod.yml's plan
+# skips them and lists them as held, and its deploy job refuses them again.
+# Nothing waits forever: taking a unit off this list counts as changing it
+# (ci/units/prod-release.sh --affected), so the next prod/ tag deploys it
+# with every change that waited.
+#
+# Add a unit here only with the reason and who decided; remove it when the
+# app is prod-ready.
+
+# Not prod-ready yet: prod GitHub environments, workflows and secrets, and
+# GAPS #81 (Joel, 2026-11-18). Held so the release that deploys the central
+# log workspaces and the non-prod Airflow doesn't create their prod vaults,
+# identities and Postgres early (Joel, 2026-11-20).
+field-services-prod-rg-unittrack-prod
+field-services-prod-rg-ops-request-assistant-prod

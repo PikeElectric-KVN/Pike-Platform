@@ -1,0 +1,375 @@
+name: vend-subscription
+
+# Self-service subscription vending — see docs/environment-strategy.md.
+# Triggered manually for now (workflow_dispatch); becomes the "new
+# environment" golden path's backing automation once the portal exists.
+#
+# Decided 2026-09-17 (Joel), then reopened same day for the Field
+# Services MVP pilot (E16): prove the platform's self-service
+# subscription vending actually works end to end, not just the
+# post-creation governance half of it. This calls the
+# Microsoft.Subscription alias API directly via
+# subscription-vending/subscription-alias.bicep.
+#
+# Corrected 2026-09-18 (not assumed — see GAPS.md #13): Pike's live
+# billing account is a **Microsoft Customer Agreement**, not an
+# Enterprise Agreement as the 2026-09-17 quotaId-based check
+# suggested — that field is a legacy artifact on subscriptions
+# created before Pike's account moved to MCA. Confirmed directly via
+# the Microsoft.Billing/billingAccounts API (agreementType:
+# "MicrosoftCustomerAgreement", hasReadAccess: true). There is no
+# Enrollment Account or SubscriptionCreator role under MCA. What this
+# workflow's automation identity actually needs is Contributor (or
+# the narrower "Azure subscription creator" billing role) on the
+# target Invoice Section — `vars.AZURE_BILLING_SCOPE` should be that
+# Invoice Section's resource ID, not an EA scope.
+
+on:
+  workflow_dispatch:
+    inputs:
+      subscription_type:
+        description: "sandbox-individual | sandbox-team | landing-zone | internal-tooling"
+        required: true
+        type: choice
+        options:
+          - sandbox-individual
+          - sandbox-team
+          - landing-zone
+          - internal-tooling
+      display_name:
+        description: "Subscription display name, e.g. Field Services - Non-Prod"
+        required: true
+        type: string
+      existing_subscription_id:
+        description: "GAPS.md #48 — set this to back-fill governance (MG placement, policy, budget, RBAC, tags) onto a subscription that already exists, created outside this pipeline. Leave empty for the normal create-a-new-subscription path. When set, the create-subscription job is skipped entirely."
+        required: false
+        type: string
+        default: ""
+      requester_group_id:
+        description: "Entra ID group object ID: Owner for sandbox types; for landing-zone, an existing 'Azure - <scope> <Role>' group (the real tenant convention, GAPS.md #25) gets Contributor. Optional — leave empty to skip RBAC assignment (e.g. the group doesn't exist yet, GAPS.md #48)."
+        required: false
+        type: string
+        default: ""
+      budget_amount_usd:
+        description: "Monthly budget cap in USD — a starting figure, not a fixed platform default (GAPS.md #14); expected to change over time. Only used if action_group_id is set."
+        required: true
+        type: string
+        default: "200"
+      action_group_id:
+        description: "Resource ID of the shared action group (modules/action-group) notifying Shannon/leadership on budget alerts. Optional — leave empty to skip budget alerting (e.g. no shared action group exists yet, GAPS.md #48)."
+        required: false
+        type: string
+        default: ""
+      log_analytics_workspace_id:
+        description: "Resource ID of the Log Analytics workspace for GAPS.md #21's pike-domain-baseline policy initiative's audit-diagnostic-settings member. Required for landing-zone subscriptions; ignored for sandbox types (which get pike-sandbox-baseline instead, no LAW needed)."
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  create-subscription:
+    runs-on: ubuntu-latest
+    if: inputs.existing_subscription_id == ''
+    environment: platform
+    outputs:
+      sub_id: ${{ steps.sub-id.outputs.sub_id }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_SUBSCRIPTION_VENDING_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          # Dedicated identity (id-iac-deploy-subscriptions, ADR-0008
+          # platform layer — docs/runbooks/pipeline-identities.md's
+          # "Bootstrap: id-iac-deploy-subscriptions" section), billing-
+          # delegated on the target MCA Invoice Section — NOT the
+          # shared vars.AZURE_CLIENT_ID used by iac-ci.yml, which only
+          # needs subscription-scoped Contributor and was
+          # never meant to carry billing-create rights (GAPS.md #44 —
+          # this workflow's own header comment said not to share that
+          # variable since 2026-09-17; this finally fixes it).
+          allow-no-subscriptions: true
+
+      - name: Create subscription (via Microsoft.Subscription alias API)
+        id: create-sub
+        uses: azure/cli@v3
+        with:
+          inlineScript: |
+            WORKLOAD="DevTest"
+            if [ "${{ inputs.subscription_type }}" = "landing-zone" ] || [ "${{ inputs.subscription_type }}" = "internal-tooling" ]; then
+              WORKLOAD="Production"
+            fi
+            ALIAS_NAME=$(echo "${{ inputs.display_name }}" | tr '[:upper:] ' '[:lower:]-')
+            az deployment tenant create \
+              --name "vend-${ALIAS_NAME}" \
+              --location eastus2 \
+              --template-file subscription-vending/subscription-alias.bicep \
+              --parameters \
+                displayName="${{ inputs.display_name }}" \
+                aliasName="$ALIAS_NAME" \
+                billingScope="${{ vars.AZURE_BILLING_SCOPE }}" \
+                workload="$WORKLOAD"
+            # billingScope is an MCA Invoice Section resource ID — set
+            # as a repo variable once the target Invoice Section is
+            # decided (GAPS.md #13). Not a placeholder in this
+            # workflow's logic, just an input this repo doesn't have
+            # the real value confirmed for yet.
+
+      - name: Capture new subscription ID
+        id: sub-id
+        run: |
+          ALIAS_NAME=$(echo "${{ inputs.display_name }}" | tr '[:upper:] ' '[:lower:]-')
+          echo "sub_id=$(az deployment tenant show --name "vend-${ALIAS_NAME}" --query properties.outputs.subscriptionId.value -o tsv)" >> "$GITHUB_OUTPUT"
+
+  place-and-govern:
+    runs-on: ubuntu-latest
+    needs: create-subscription
+    environment: platform
+    # Runs whether create-subscription ran (normal path) or was skipped
+    # (GAPS.md #48's back-fill path, existing_subscription_id set) — the
+    # default `needs:` behavior would skip this job too if its one
+    # dependency was skipped, which is exactly wrong here.
+    if: ${{ !cancelled() && !failure() }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_SUBSCRIPTION_VENDING_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_PLATFORM_SUBSCRIPTION_ID }}
+          # Same dedicated identity as create-subscription above — this
+          # job's actual work (MG placement, policy assignment, tagging)
+          # is exactly what that identity's mg-itinnovations/mg-businessapps
+          # grants (modules/iac-deploy-subscriptions-mg-grant) exist for.
+          # subscription-id here only establishes azure/login's initial
+          # context; every step below targets its real scope explicitly
+          # via --subscription/--scope, same convention as iac-ci.yml's
+          # own AZURE_SUBSCRIPTION_ID.
+
+      - name: Resolve target subscription ID
+        id: resolve
+        run: |
+          SUB_ID="${{ inputs.existing_subscription_id }}"
+          if [ -z "$SUB_ID" ]; then
+            SUB_ID="${{ needs.create-subscription.outputs.sub_id }}"
+          fi
+          if [ -z "$SUB_ID" ]; then
+            echo "::error::No subscription ID resolved — neither existing_subscription_id nor create-subscription's output produced one." >&2
+            exit 1
+          fi
+          echo "sub_id=$SUB_ID" >> "$GITHUB_OUTPUT"
+
+      - name: Wait for subscription readiness
+        uses: azure/cli@v3
+        with:
+          # Real, confirmed-live gap (not a guess): a subscription
+          # created via subscription-alias.bicep reports Enabled
+          # immediately from `az account subscription show`, but every
+          # other ARM operation on it (management-group placement, RBAC,
+          # tagging) can 404 with "Subscription not found in the current
+          # context" for a long, HIGHLY VARIABLE time afterward. Measured
+          # live 2026-09-25 across three separate real runs (subscription-
+          # vending/demo-create-and-grant.sh): ~13 minutes, still not
+          # ready when killed at 10 minutes, and still not ready after 29
+          # minutes. Treat the bound below as a generous best-effort cap,
+          # not a guarantee. Harmless no-op for the existing_subscription_id
+          # path (GAPS.md #48's back-fill path) -- an already-real
+          # subscription is ready on the first attempt.
+          inlineScript: |
+            SUB_ID="${{ steps.resolve.outputs.sub_id }}"
+            READY=false
+            for attempt in $(seq 1 40); do
+              if az rest --method get --url "https://management.azure.com/subscriptions/${SUB_ID}?api-version=2022-12-01" >/dev/null 2>&1; then
+                READY=true
+                break
+              fi
+              echo "Not ready yet (attempt ${attempt}/40) -- retrying in 45s..."
+              sleep 45
+            done
+            if [ "$READY" != "true" ]; then
+              echo "::error::${SUB_ID} never became usable for ARM operations after 30 minutes. This is a real Azure-side delay, not a config problem -- check the subscription directly before retrying." >&2
+              exit 1
+            fi
+
+      - name: Move under correct management group
+        uses: azure/cli@v3
+        with:
+          # Real management group names, confirmed live against the
+          # tenant (`az account management-group list`) — the previous
+          # "pike-sandbox"/"pike-online" values didn't exist anywhere,
+          # a bug that would have failed every landing-zone run and
+          # silently misplaced every sandbox run under a nonexistent
+          # target (GAPS.md #48 found this while reconciling
+          # Field Services - Non-Prod's real, wrong mg-sandbox
+          # placement against what this workflow was supposed to do).
+          # mg-itinnovations (E24, BACKLOG.md): internal IT-built
+          # tooling/automation platforms — the AI Development Factory's
+          # own hosting subscription is the first real use, placed
+          # alongside Pike's other internal platforms (Boomi, Bot Team,
+          # EDW) rather than mg-businessapps, which is for customer-
+          # facing business domains.
+          inlineScript: |
+            MG_TARGET="mg-sandbox"
+            if [ "${{ inputs.subscription_type }}" = "landing-zone" ]; then
+              MG_TARGET="mg-businessapps"
+            elif [ "${{ inputs.subscription_type }}" = "internal-tooling" ]; then
+              MG_TARGET="mg-itinnovations"
+            fi
+            az account management-group subscription add \
+              --name "$MG_TARGET" \
+              --subscription "${{ steps.resolve.outputs.sub_id }}"
+
+      - name: Assign baseline sandbox policy (sandbox types only)
+        if: inputs.subscription_type != 'landing-zone' && inputs.subscription_type != 'internal-tooling'
+        uses: azure/cli@v3
+        with:
+          inlineScript: |
+            az policy assignment create \
+              --name "sandbox-baseline-${{ inputs.display_name }}" \
+              --scope "/subscriptions/${{ steps.resolve.outputs.sub_id }}" \
+              --policy-set-definition "/providers/Microsoft.Management/managementGroups/mg-sandbox/providers/Microsoft.Authorization/policySetDefinitions/pike-sandbox-baseline" \
+              --params '{"tagEffect": {"value": "Audit"}}'
+            # pike-sandbox-baseline (policies/pike-sandbox-baseline.
+            # initiative.json, deployed via policies/deploy-initiative.sh)
+            # now exists at mg-sandbox scope (GAPS.md #17 — previously
+            # only the standalone definition did, and this step's params
+            # didn't even match that definition's real parameter name).
+            # tagEffect defaults to Audit, matching docs/day-one-
+            # bootstrap.md's brownfield rule; tighten deliberately later,
+            # not by flipping this default silently.
+            #
+            # Full resource ID, not bare name (GAPS.md #110): --policy-
+            # set-definition resolves a bare name against this job's
+            # AMBIENT az CLI subscription context (vars.
+            # AZURE_PLATFORM_SUBSCRIPTION_ID), not the --scope target —
+            # harmless here only because mg-sandbox-scoped definitions
+            # are visible from any descendant subscription context.
+
+      - name: Assign domain baseline policy (landing-zone / internal-tooling types)
+        # GAPS.md #48/#49: landing-zone subscriptions previously got NO
+        # policy assignment at all — this step never existed. Assigns
+        # pike-domain-baseline (require-tags/allowed-locations/
+        # deny-public-network-prod/audit-diagnostic-settings) at
+        # subscription scope, deliberately not at mg-businessapps/
+        # mg-itinnovations/mg-pikeroot scope — that shared-scope rollout
+        # is a separate, deliberate decision held pending a Srinadh/
+        # cloud-team conversation (BACKLOG.md, 2026-09-18), and
+        # assigning here only affects this one subscription, not every
+        # subscription under that management group. internal-tooling
+        # gets the same real domain-baseline treatment as landing-zone
+        # (E24) — it's a permanent platform subscription, not a
+        # throwaway sandbox, so sandbox-baseline's lighter policy
+        # doesn't fit it either.
+        if: inputs.subscription_type == 'landing-zone' || inputs.subscription_type == 'internal-tooling'
+        uses: azure/cli@v3
+        with:
+          inlineScript: |
+            if [ -z "${{ inputs.log_analytics_workspace_id }}" ]; then
+              echo "::error::log_analytics_workspace_id is required for landing-zone subscriptions (pike-domain-baseline's audit-diagnostic-settings member needs it)." >&2
+              exit 1
+            fi
+            SUB_ID="${{ steps.resolve.outputs.sub_id }}"
+            ./policies/deploy-initiative.sh pike-domain-baseline subscription "$SUB_ID"
+            az policy assignment create \
+              --name "domain-baseline-${{ inputs.display_name }}" \
+              --scope "/subscriptions/${SUB_ID}" \
+              --policy-set-definition "/subscriptions/${SUB_ID}/providers/Microsoft.Authorization/policySetDefinitions/pike-domain-baseline" \
+              --params "{\"requiredTagsEffect\":{\"value\":\"Audit\"},\"allowedLocations\":{\"value\":[\"eastus\",\"eastus2\"]},\"denyPublicNetworkProdEffect\":{\"value\":\"Audit\"},\"auditDiagnosticSettingsEffect\":{\"value\":\"AuditIfNotExists\"},\"logAnalyticsWorkspaceId\":{\"value\":\"${{ inputs.log_analytics_workspace_id }}\"}}"
+            # All Audit, matching docs/day-one-bootstrap.md's brownfield
+            # rule (this repo's own real-tenant data: 64% of resource
+            # groups untagged, GAPS.md #21) — tighten deliberately later,
+            # not by flipping these defaults silently.
+            #
+            # Full resource ID, not bare name (GAPS.md #110): a bare
+            # "pike-domain-baseline" resolves against this job's AMBIENT
+            # az CLI subscription context (vars.AZURE_PLATFORM_SUBSCRIPTION_ID),
+            # not the --scope target above — confirmed live, both a
+            # platform-subscription-scoped AND this target-subscription-
+            # scoped definition exist with the identical name (deploy-
+            # initiative.sh deploys a fresh copy per target, right above),
+            # so the bare name silently resolved to the wrong one and
+            # failed "out of scope." Never caught before because every
+            # prior real landing-zone target happened to equal
+            # AZURE_PLATFORM_SUBSCRIPTION_ID itself (Field Services).
+
+      - name: Deploy budget alert (alert-only — GAPS.md #16)
+        # Optional: skipped when action_group_id isn't supplied (e.g. no
+        # shared action group exists yet for this domain, GAPS.md #48) —
+        # an explicit, visible skip rather than failing the whole run on
+        # a piece that's a separate, known gap.
+        #
+        # modules/sandbox-budget-alert is named for its original use
+        # case, but the underlying resource (a subscription-scoped
+        # Consumption Budget) is equally correct for a landing-zone
+        # subscription — cost visibility for leadership matters there
+        # too, arguably more. Not renamed here to avoid an unrelated
+        # diff; the module itself has no sandbox-specific logic.
+        if: inputs.action_group_id != ''
+        uses: azure/cli@v3
+        with:
+          inlineScript: |
+            az deployment sub create \
+              --location eastus2 \
+              --subscription "${{ steps.resolve.outputs.sub_id }}" \
+              --template-file modules/sandbox-budget-alert/main.bicep \
+              --parameters \
+                sandboxOwnerName="${{ inputs.display_name }}" \
+                budgetAmount=${{ inputs.budget_amount_usd }} \
+                actionGroupId="${{ inputs.action_group_id }}"
+
+      - name: Assign RBAC role to requester group
+        # Optional: skipped when requester_group_id isn't supplied (e.g.
+        # the Entra group doesn't exist yet, GAPS.md #48/S16.1) — an
+        # explicit, visible skip rather than failing the whole run.
+        if: inputs.requester_group_id != ''
+        uses: azure/cli@v3
+        with:
+          inlineScript: |
+            # Sandbox: Owner — full control is the whole point of a
+            # sandbox (docs/environment-strategy.md's "safe to hand out
+            # Owner on" reasoning: isolation is network, not RBAC).
+            #
+            # Landing-zone: Contributor, not Owner — matches the real,
+            # confirmed-working tenant pattern (GAPS.md #25,
+            # ADR-0001: `Azure - <scope> <Role>` groups, e.g.
+            # `Azure - PikeTrack Devs`), not docs/rbac-design.md's
+            # aspirational `pike-<team>-<env>-<role>` naming, which
+            # zero real groups use. The requester_group_id input is
+            # expected to already follow the real naming convention
+            # for landing-zone requests (e.g.
+            # "Azure - Field Services Non-Prod Contributor") — this
+            # workflow assigns the role, it doesn't create or name the
+            # group. Prod-safety comes from that group's own PIM-for-
+            # Groups membership activation (confirmed zero standing
+            # membership on the real pattern), not from this pipeline
+            # varying the role or the assignment by environment.
+            ROLE="Owner"
+            if [ "${{ inputs.subscription_type }}" = "landing-zone" ] || [ "${{ inputs.subscription_type }}" = "internal-tooling" ]; then
+              ROLE="Contributor"
+            fi
+            az role assignment create \
+              --assignee-object-id "${{ inputs.requester_group_id }}" \
+              --assignee-principal-type Group \
+              --role "$ROLE" \
+              --scope "/subscriptions/${{ steps.resolve.outputs.sub_id }}"
+
+      - name: Tag with TTL (sandbox types only — landing-zone/internal-tooling are permanent, not a 90-day experiment)
+        if: startsWith(inputs.subscription_type, 'sandbox')
+        uses: azure/cli@v3
+        with:
+          inlineScript: |
+            EXPIRY=$(date -d "+90 days" +%Y-%m-%d)
+            az tag create --resource-id "/subscriptions/${{ steps.resolve.outputs.sub_id }}" \
+              --tags ExpiryDate="$EXPIRY" ManagedBy=pike-platform
+
+      - name: Tag with ManagedBy only (landing-zone / internal-tooling types)
+        if: inputs.subscription_type == 'landing-zone' || inputs.subscription_type == 'internal-tooling'
+        uses: azure/cli@v3
+        with:
+          inlineScript: |
+            az tag create --resource-id "/subscriptions/${{ steps.resolve.outputs.sub_id }}" \
+              --tags ManagedBy=pike-platform

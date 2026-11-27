@@ -1,0 +1,8 @@
+{
+  "name": "demo-nonprod-rg-demo-messaging",
+  "scope": "resourceGroup",
+  "subscriptionId": "00000000-0000-0000-0000-00000000000a",
+  "mode": "adoption",
+  "stage": "nonprod",
+  "resourceGroup": "rg-demo-messaging"
+}

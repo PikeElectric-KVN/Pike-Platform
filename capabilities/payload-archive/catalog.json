@@ -1,0 +1,47 @@
+{
+  "$schema": "../capability.schema.json",
+  "$comment": "Payload archive (plan C2, Container-Apps-Implementation-Strategy.md §3.7). One archive account per domain and tier, separate from the domain's storage account: a lifecycle policy is account-wide (Azure keeps one per account), so the archive's tiering and deletion live in the account's own cloud-team unit, set once from its profile here, and no workload request ever writes the policy. Containers come from requests, as storage's do: the request's own unit adds a container named after the workload, with readwrite for its components, through modules/storage-account/containers.bicep scoped to the account's resource group. The account is modules/app-storage with retention set to its profile's (the storage catalog's account profile for the tier, plus capabilities/storage retention.profiles). domains/<domain>.json names it per tier as archive. Each profile's resilience is the storage catalog's account profile for the same stage. No immutability (WORM): left out until Security and the audit owner decide D-RET, because a WORM window blocks deleting personal data (Joel, 2026-11-16). Removing archive from a request detaches its container: it and its data stay until the lifecycle deletes the blobs, and the empty container until the cloud team removes it.",
+  "capability": "payload-archive",
+  "status": "preview",
+  "statusNote": "Built: requests can carry an archive section and the engine renders it. No domain has an archive account yet: each tier's account is cloud-team setup (modules/app-storage with retention, in the domain's shared unit, then tiers.<tier>.archive in domains/<domain>.json). Until then an archive request is blocked for that tier. Ask the cloud team (docs/capability-intake.md).",
+  "description": "A blob container for the workload's message payloads in the domain's archive account for each tier, read and written by the workload's components, tiered to cool and cold and deleted by age (retention short: 30 days; standard: 365). Dev and qa are always short.",
+  "module": "modules/app-storage",
+  "aliases": ["payload-archive", "archive", "payloads", "message-archive", "retention", "lifecycle"],
+  "requestSection": "archive",
+  "sharedIn": "archive",
+  "nonprod": { "default": "nonprod-standard", "fallbacks": [] },
+  "prod": { "default": "prod-standard" },
+  "profiles": {
+    "nonprod-short": {
+      "stage": "nonprod",
+      "resilience": "none",
+      "rtoMinutes": null,
+      "rpoMinutes": null,
+      "description": "storage's nonprod-standard account (ZRS, a week of soft delete) with short retention: cool after 7 days, deleted after 30. What every dev and qa archive keeps (forced by the storage catalog, whatever its profile), and a uat archive built with this profile.",
+      "settings": {
+        "retention": "short"
+      }
+    },
+    "nonprod-standard": {
+      "stage": "nonprod",
+      "resilience": "none",
+      "rtoMinutes": null,
+      "rpoMinutes": null,
+      "description": "storage's nonprod-standard account with standard retention: cool after 7 days, cold after 90, deleted after 365. The non-prod default, so uat keeps payloads as long as prod; dev and qa accounts still keep only short (forced).",
+      "settings": {
+        "retention": "standard"
+      }
+    },
+    "prod-standard": {
+      "stage": "prod",
+      "resilience": "zonal",
+      "rtoMinutes": 60,
+      "rpoMinutes": 15,
+      "description": "storage's prod-standard account (GZRS, versioning, 30 days of soft delete) with standard retention: cool after 7 days, cold after 90, deleted after 365, previous versions with them.",
+      "settings": {
+        "retention": "standard"
+      }
+    }
+  },
+  "creationOnly": {}
+}

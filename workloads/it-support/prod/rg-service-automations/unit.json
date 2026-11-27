@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "it-support-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "it-support-prod-rg-service-automations",
+  "resourceGroup": "rg-service-automations",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "27d60492-3256-4ab4-af18-a31162bd787a"
+}

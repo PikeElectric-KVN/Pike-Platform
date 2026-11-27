@@ -1,0 +1,188 @@
+name: build-scan-push
+description: >-
+  Builds an app's image, scans it with Trivy (failing on fixable
+  CRITICAL/HIGH findings), pushes it to the domain's registry and attests
+  its provenance. Or, in ADR-0004 promotion mode, copies an
+  already-built image from the Non-Prod registry instead. Shared by the
+  Container Apps build-deploy workflows; tested by
+  golden-paths/build-deploy/deploy-core.tests.ps1.
+
+# Called from workflows that app repos call, so it's referenced by full
+# name (PikeElectric/pike-platform/.github/actions/build-scan-push@<ref>),
+# never ./ (experiment 0002). The release pins <ref> to its own tag.
+#
+# Needs the caller's repo checked out (for a build), and the job's
+# permissions: id-token: write (OIDC), attestations: write,
+# security-events: write and actions: read (SARIF upload).
+#
+# Pushes to Azure Container Registry, not GHCR: Container Apps pulls
+# from ACR with a managed identity, so no registry credential is stored.
+
+inputs:
+  acr-login-server:
+    description: "Registry to push to (or, when promoting, to import into), e.g. pikeacr.azurecr.io."
+    required: true
+  app-name:
+    description: "Image repository name; the tag is source-image-tag or the commit SHA."
+    required: true
+  dockerfile-path:
+    description: "Dockerfile, relative to the caller's repo. Ignored when promoting."
+    required: true
+  context-path:
+    description: "Build context. Ignored when promoting."
+    required: false
+    default: "."
+  client-id:
+    description: "OIDC client ID for a normal build."
+    required: true
+  tenant-id:
+    required: true
+    description: "Entra tenant ID."
+  subscription-id:
+    required: true
+    description: "Subscription for az login."
+  source-acr-login-server:
+    description: "Set to promote from this (Non-Prod) registry with az acr import instead of building (ADR-0004)."
+    required: false
+    default: ""
+  source-image-tag:
+    description: "Tag to build or promote. Empty means the commit SHA."
+    required: false
+    default: ""
+  promotion-client-id:
+    description: "OIDC client ID of the promotion identity (AcrPull on Non-Prod, AcrPush on Prod only). Required when promoting."
+    required: false
+    default: ""
+  build-args:
+    description: "Extra Docker build-args, one KEY=VALUE per line, added after COMMIT and BUILD_TIME (always set). Not for secrets: build-args stay in the image's history. Ignored when promoting."
+    required: false
+    default: ""
+
+outputs:
+  image:
+    description: "<acr-login-server>/<app-name>:<tag>"
+    value: ${{ steps.vars.outputs.image }}
+  digest:
+    description: "Digest of the pushed or imported image."
+    value: ${{ steps.push.outputs.digest || steps.import.outputs.digest }}
+  commit:
+    description: "The commit the image was built from (its COMMIT build-arg): this run's SHA for a build; for a promotion the promoted tag, which the golden path names after the commit it built."
+    value: ${{ steps.vars.outputs.commit }}
+
+runs:
+  using: composite
+  steps:
+    - id: vars
+      shell: bash
+      env:
+        ACR_LOGIN_SERVER: ${{ inputs.acr-login-server }}
+        APP_NAME: ${{ inputs.app-name }}
+        SOURCE_IMAGE_TAG: ${{ inputs.source-image-tag }}
+        SOURCE_ACR_LOGIN_SERVER: ${{ inputs.source-acr-login-server }}
+      run: bash "$GITHUB_ACTION_PATH/image-ref.sh"
+
+    # --- Promotion path (ADR-0004): copy, never rebuild ---
+    - name: Azure login for promotion (OIDC, distinct scoped identity)
+      if: inputs.source-acr-login-server != ''
+      uses: azure/login@v3
+      with:
+        client-id: ${{ inputs.promotion-client-id }}
+        tenant-id: ${{ inputs.tenant-id }}
+        subscription-id: ${{ inputs.subscription-id }}
+
+    - name: Promote image via az acr import (no rebuild)
+      id: import
+      if: inputs.source-acr-login-server != ''
+      shell: bash
+      env:
+        REGISTRY: ${{ steps.vars.outputs.registry }}
+        SOURCE_ACR_LOGIN_SERVER: ${{ inputs.source-acr-login-server }}
+        APP_NAME: ${{ inputs.app-name }}
+        TAG: ${{ steps.vars.outputs.tag }}
+      run: bash "$GITHUB_ACTION_PATH/promote-image.sh"
+
+    # --- Normal build path ---
+    - name: Azure login (OIDC)
+      if: inputs.source-acr-login-server == ''
+      uses: azure/login@v3
+      with:
+        client-id: ${{ inputs.client-id }}
+        tenant-id: ${{ inputs.tenant-id }}
+        subscription-id: ${{ inputs.subscription-id }}
+
+    - name: ACR login
+      if: inputs.source-acr-login-server == ''
+      shell: bash
+      env:
+        REGISTRY: ${{ steps.vars.outputs.registry }}
+      run: az acr login --name "$REGISTRY"
+
+    # COMMIT and BUILD_TIME (plus the caller's build-args), worked out
+    # once so the build and the push below use identical args: the push
+    # is then a cache hit, and the image pushed is the image scanned.
+    - name: Build-args (COMMIT, BUILD_TIME, build-args)
+      id: build-args
+      if: inputs.source-acr-login-server == ''
+      shell: bash
+      env:
+        EXTRA_BUILD_ARGS: ${{ inputs.build-args }}
+      run: bash "$GITHUB_ACTION_PATH/build-args.sh"
+
+    - name: Build image (local, not pushed yet)
+      if: inputs.source-acr-login-server == ''
+      uses: docker/build-push-action@v7
+      with:
+        context: ${{ inputs.context-path }}
+        file: ${{ inputs.dockerfile-path }}
+        tags: ${{ steps.vars.outputs.image }}
+        build-args: ${{ steps.build-args.outputs.args }}
+        load: true
+        push: false
+
+    - name: Trivy vulnerability scan (report)
+      if: inputs.source-acr-login-server == ''
+      uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+      with:
+        image-ref: ${{ steps.vars.outputs.image }}
+        format: sarif
+        output: trivy-results.sarif
+        severity: "CRITICAL,HIGH"
+
+    - name: Trivy vulnerability scan (gate)
+      # Fails the build on a CRITICAL or HIGH finding that has a fix
+      # available. Unfixed findings are reported above but don't block:
+      # there's nothing a team can do about them yet.
+      if: inputs.source-acr-login-server == ''
+      uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+      with:
+        image-ref: ${{ steps.vars.outputs.image }}
+        format: table
+        severity: "CRITICAL,HIGH"
+        ignore-unfixed: true
+        exit-code: "1"
+        skip-setup-trivy: true
+
+    - name: Upload Trivy SARIF
+      if: always() && inputs.source-acr-login-server == ''
+      uses: github/codeql-action/upload-sarif@v4
+      with:
+        sarif_file: trivy-results.sarif
+
+    - name: Push image
+      id: push
+      if: inputs.source-acr-login-server == ''
+      uses: docker/build-push-action@v7
+      with:
+        context: ${{ inputs.context-path }}
+        file: ${{ inputs.dockerfile-path }}
+        tags: ${{ steps.vars.outputs.image }}
+        build-args: ${{ steps.build-args.outputs.args }}
+        push: true
+
+    - name: Attest build provenance
+      if: inputs.source-acr-login-server == ''
+      uses: actions/attest-build-provenance@v4
+      with:
+        subject-name: ${{ inputs.acr-login-server }}/${{ inputs.app-name }}
+        subject-digest: ${{ steps.push.outputs.digest }}
+        push-to-registry: true

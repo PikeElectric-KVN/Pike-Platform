@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "transmission-avd-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "transmission-avd-prod-rg-transmission-avd-management",
+  "resourceGroup": "rg-transmission-avd-management",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "1ef331ed-cebc-450b-8aad-e55361ca022e"
+}

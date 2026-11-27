@@ -1,0 +1,4 @@
+# ci/b2-canary job. Direct dependencies, pinned exactly
+# (docs/dependency-version-policy.md, "Libraries in templates").
+azure-identity==1.27.0
+azure-servicebus==7.15.0

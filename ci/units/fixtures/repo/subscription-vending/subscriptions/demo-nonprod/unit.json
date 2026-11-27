@@ -1,0 +1,2 @@
+{ "name": "demo-nonprod-subscription", "scope": "subscription", "subscriptionId": "11111111-1111-1111-1111-111111111111", "location": "eastus2",
+  "mode": "managed", "stage": "nonprod", "stack": { "actionOnUnmanage": "detachAll", "denySettingsMode": "none" } }

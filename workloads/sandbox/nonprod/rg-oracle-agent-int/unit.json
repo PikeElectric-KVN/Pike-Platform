@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "srinadh-katta-sandbox-nonprod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "sandbox-nonprod-rg-oracle-agent-int",
+  "resourceGroup": "rg-oracle-agent-int",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "nonprod",
+  "subscriptionId": "aea0e798-b4fd-4978-9773-5ef983bba0b2"
+}

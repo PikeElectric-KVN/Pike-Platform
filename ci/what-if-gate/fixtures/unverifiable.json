@@ -1,0 +1,9 @@
+{
+  "_fixture_note": "Synthetic. what-if returns Deploy when it can't predict property-level changes (e.g. nested template with runtime-evaluated values), and Unsupported with a reason when the resource can't be analyzed.",
+  "status": "Succeeded",
+  "error": null,
+  "changes": [
+    {"resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-fixture/providers/Microsoft.Web/sites/app-legacy", "changeType": "Deploy", "before": {}, "after": {}, "delta": null, "unsupportedReason": null},
+    {"resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-fixture/providers/Microsoft.Web/sites/app-legacy/config/appsettings", "changeType": "Unsupported", "before": null, "after": null, "delta": null, "unsupportedReason": "Changes to the resource declared at 'properties' cannot be analyzed because its resource ID or API version cannot be calculated until the deployment is under way."}
+  ]
+}

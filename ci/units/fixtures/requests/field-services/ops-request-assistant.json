@@ -1,0 +1,13 @@
+{
+  "$schema": "../../../../../workload-requests/request.schema.json",
+  "workload": "ops-request-assistant",
+  "applicationName": "Ops Request Assistant",
+  "owner": "field-services-team",
+  "costCenter": "CC-FIELDSERVICES",
+  "environments": ["dev", "qa", "uat"],
+  "githubRepo": "ops-request-assistant",
+  "githubRepoId": "1402444300",
+  "secretsOfficers": [
+    { "name": "JSchrock-adm", "type": "User", "objectId": "a690387c-c696-4f01-876b-4424d7edc38b" }
+  ]
+}

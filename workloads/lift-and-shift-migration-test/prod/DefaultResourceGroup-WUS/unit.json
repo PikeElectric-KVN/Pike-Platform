@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "lift-and-shift-migration-test-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "lift-and-shift-migration-test-prod-defaultresourcegroup-wus",
+  "resourceGroup": "DefaultResourceGroup-WUS",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "0c8fbed1-5596-4c39-a2ad-22051644875d"
+}

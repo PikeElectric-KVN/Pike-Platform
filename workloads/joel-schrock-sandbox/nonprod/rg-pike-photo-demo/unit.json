@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "joel-schrock-sandbox-nonprod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "joel-schrock-sandbox-nonprod-rg-pike-photo-demo",
+  "resourceGroup": "rg-pike-photo-demo",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "nonprod",
+  "subscriptionId": "0bd53422-507a-4055-a1a3-d9a7aeef4815"
+}

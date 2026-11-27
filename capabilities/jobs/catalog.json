@@ -1,0 +1,37 @@
+{
+  "$schema": "../capability.schema.json",
+  "$comment": "ADR-0013 Phase 1: every Container Apps Job's trigger is registered in a request and owned by the job's unit, not by the app's deploy workflow. The engine renders a request's jobs section (or a domain's jobs-only file, workload-requests/<domain>/jobs.json, for hand-written units) into jobs.json in each unit folder. deploy-units applies it after the unit deploys (ci/units/job-triggers.sh --apply: a PATCH of the trigger and timeout only), and the what-if job previews it on every PR (--plan). The job resource itself (image, identity, config) is still created and updated by build-deploy, which leaves the trigger and timeout alone with trigger-type: Registry (v2.6.0). A job that doesn't exist yet is skipped until its first deploy creates it, as its failure alert is. Event jobs are registered as event, but their KEDA rules still come from build-deploy's config-file scale section (trigger-type: Event), because they need the job's platform bindings. Schedules are UTC (Container Apps cron has no time zone). after is checked (names, no cycles) and each chain of it is one DAG in the band's Airflow (ADR-0013 Phase 3, airflow/dags/dags.json in workloads/platform/prod/rg-platform-airflow-nonprod); orchestrator airflow hands a chain to it, and its jobs become Manual in Azure. The failed-execution alert stays in modules/alerts-container-apps-job.",
+  "capability": "jobs",
+  "status": "supported",
+  "description": "Register each Container Apps Job's trigger (a UTC cron schedule, manual, or event) and timeout in the request. The job's unit owns them: a change is a reviewed pike-platform PR, and a deploy can't overwrite them.",
+  "module": "modules/alerts-container-apps-job",
+  "aliases": ["jobs", "job-schedule", "job-schedules", "schedule", "schedules", "cron", "scheduled-job", "scheduled-jobs", "job-trigger"],
+  "requestSection": "jobs",
+  "nonprod": { "default": "nonprod-standard", "fallbacks": [] },
+  "prod": { "default": "prod-standard" },
+  "profiles": {
+    "nonprod-standard": {
+      "stage": "nonprod",
+      "resilience": "none",
+      "rtoMinutes": null,
+      "rpoMinutes": null,
+      "description": "One execution at a time, one replica per execution, in the tier's Container Apps environment (what every MDM dev job runs with).",
+      "settings": {
+        "parallelism": 1,
+        "replicaCompletionCount": 1
+      }
+    },
+    "prod-standard": {
+      "stage": "prod",
+      "resilience": "zonal",
+      "rtoMinutes": null,
+      "rpoMinutes": null,
+      "description": "One execution at a time, one replica per execution, in the domain's prod Container Apps environment, whose zone redundancy the job shares.",
+      "settings": {
+        "parallelism": 1,
+        "replicaCompletionCount": 1
+      }
+    }
+  },
+  "creationOnly": {}
+}

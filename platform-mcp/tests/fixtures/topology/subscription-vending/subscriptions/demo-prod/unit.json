@@ -1,0 +1,7 @@
+{
+  "name": "demo-prod-subscription",
+  "scope": "subscription",
+  "subscriptionId": "00000000-0000-0000-0000-00000000000b",
+  "mode": "adoption",
+  "stage": "prod"
+}

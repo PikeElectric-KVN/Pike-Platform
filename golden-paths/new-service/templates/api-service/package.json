@@ -1,0 +1,15 @@
+{
+  "name": "__APP_NAME__",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pike new-service golden path: api-service starter.",
+  "scripts": {
+    "build": "mkdir -p dist && cp -r src/* dist/",
+    "start": "node dist/index.js",
+    "dev": "node src/index.js"
+  },
+  "dependencies": {
+    "@azure/identity": "4.14.1",
+    "@azure/monitor-opentelemetry": "1.20.1"
+  }
+}

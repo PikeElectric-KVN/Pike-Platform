@@ -1,0 +1,13 @@
+{
+  "$schema": "./band.schema.json",
+  "band": "prod",
+  "hubVirtualNetwork": {
+    "subscriptionId": "00000000-0000-0000-0000-00000000000c",
+    "resourceGroupName": "rg-hub",
+    "name": "vnet-hub"
+  },
+  "privateDnsZones": {
+    "subscriptionId": "00000000-0000-0000-0000-00000000000c",
+    "resourceGroupName": "rg-dns"
+  }
+}

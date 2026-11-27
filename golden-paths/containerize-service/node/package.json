@@ -1,0 +1,15 @@
+{
+  "name": "node-service",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pike golden path: containerize-service / node starter (v1.2.0). Rename to your service.",
+  "scripts": {
+    "build": "rm -rf dist && mkdir -p dist && cp -r src/* dist/",
+    "start": "node dist/index.js",
+    "dev": "node src/index.js"
+  },
+  "dependencies": {
+    "@azure/identity": "4.14.1",
+    "@azure/monitor-opentelemetry": "1.20.1"
+  }
+}

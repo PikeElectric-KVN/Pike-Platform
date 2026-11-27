@@ -1,0 +1,96 @@
+name: platform-mcp-tests
+
+# Runs the pike-platform MCP server's behaviour tests (platform-mcp/tests).
+# The server tells developers' AI assistants what the platform supports and
+# what's out of scope, and it reads this repo's catalog and workloads/ units
+# to do it. So a change to the capability folders (capabilities/), the
+# database-request v1 catalog copy, the request schema or workloads/ can
+# change its answers, and those paths trigger the tests too. So do the domain
+# files (domains/), which check_request renders units from, and the band files
+# (platform/). The topology consistency test (tests/test_topology.py, plan F5)
+# checks that every subscription, resource and unit those files name is
+# declared by a unit, and every onboarding ID by a grant instance, so the unit
+# roots and the grant instances trigger it too. The capability folders'
+# contract test (tests/test_capabilities.py) runs here.
+#
+# GAPS.md #49 pattern, as in ai-agent-tier1-tests.yml: the trigger is
+# unconditional and the `changes` job decides at runtime whether the tests
+# apply, so `platform-mcp-tests` can be made a required check without
+# blocking unrelated PRs.
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: read   # dorny/paths-filter lists the PR's files
+
+jobs:
+  changes:
+    # Named per workflow so main's required checks can tell the four
+    # paths-filter jobs apart (.github/rulesets/main-checks.json).
+    name: platform-mcp-tests changes
+    runs-on: ubuntu-latest
+    outputs:
+      mcp: ${{ steps.filter.outputs.mcp }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          filters: |
+            mcp:
+              - 'platform-mcp/**'
+              - 'golden-paths/database-request/catalog.json'
+              - 'capabilities/**'
+              - 'workload-requests/request.schema.json'
+              - 'domains/**'
+              - 'platform/**'
+              - 'modules/app-storage/main.bicep'
+              - 'modules/*/instances/**'
+              - 'workloads/**'
+              - 'subscription-vending/**'
+              - 'landing-zone/**'
+              - 'connectivity/**'
+              - '.github/workflows/platform-mcp-tests.yml'
+
+  platform-mcp-tests:
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.mcp == 'true'
+    defaults:
+      run:
+        working-directory: platform-mcp
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+      - name: Run the tests
+        run: uv run --locked --group dev pytest -v
+
+  # The non-prod Airflow's DAG factory against real Airflow (ADR-0013 Phase
+  # 3). The main job skips those tests: Airflow is too big for the locked
+  # environment. Pinned to the image's version and Airflow's constraints.
+  airflow-dags:
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.mcp == 'true'
+    defaults:
+      run:
+        working-directory: platform-mcp
+    env:
+      AIRFLOW_VERSION: "3.4.0"
+      PYTHON_VERSION: "3.12"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+      - name: Check the version matches the image
+        run: grep -q "apache/airflow:${AIRFLOW_VERSION}-python${PYTHON_VERSION}'" ../workloads/platform/prod/rg-platform-airflow-nonprod/main.bicep
+      - name: Install Airflow
+        run: |
+          uv venv -p "$PYTHON_VERSION" /tmp/airflow
+          curl -sSfLo /tmp/constraints.txt "https://raw.githubusercontent.com/apache/airflow/constraints-${AIRFLOW_VERSION}/constraints-${PYTHON_VERSION}.txt"
+          VIRTUAL_ENV=/tmp/airflow uv pip install "apache-airflow[fab,microsoft-azure,postgres]==${AIRFLOW_VERSION}" pytest jsonschema -c /tmp/constraints.txt
+      - name: Run the Airflow tests
+        env:
+          AIRFLOW_HOME: /tmp/airflow-home
+        run: /tmp/airflow/bin/python -m pytest -v -p no:cacheprovider tests/test_airflow_runtime.py

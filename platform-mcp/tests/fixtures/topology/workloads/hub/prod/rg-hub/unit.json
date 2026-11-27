@@ -1,0 +1,8 @@
+{
+  "name": "hub-prod-rg-hub",
+  "scope": "resourceGroup",
+  "subscriptionId": "00000000-0000-0000-0000-00000000000c",
+  "mode": "adoption",
+  "stage": "prod",
+  "resourceGroup": "rg-hub"
+}

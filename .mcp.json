@@ -1,0 +1,9 @@
+{
+  "$comment": "pike-platform :: project-level MCP config. Auto-discovered by `claude` in any working directory rooted here -- including the AI Development Factory's Sandcastle-sandboxed developer-agent runs (ai-dev-factory/orchestrator/develop.mts), which always run with --dangerously-skip-permissions and so load this without a trust prompt. gitnexus gives the agent a real code-graph (symbols, calls, imports, blast-radius) instead of relying on grep/read alone -- see .sandcastle/develop-prompt.md for how/when it's expected to use it, and .sandcastle/Dockerfile for how it's installed into the sandbox image.",
+  "mcpServers": {
+    "gitnexus": {
+      "command": "gitnexus",
+      "args": ["mcp"]
+    }
+  }
+}

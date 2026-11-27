@@ -1,0 +1,30 @@
+{
+  "properties": {
+    "displayName": "Pike: sandbox baseline",
+    "description": "Bundles policies/sandbox-baseline.json as the initiative vend-subscription.yml's 'Assign baseline sandbox policy' step references by name (GAPS.md #17 — this didn't exist before, only the standalone definition did). Deliberately single-member: docs/environment-strategy.md's sandbox model is intentionally lighter than pike-domain-baseline.",
+    "policyType": "Custom",
+    "parameters": {
+      "tagEffect": {
+        "type": "String",
+        "defaultValue": "Audit",
+        "allowedValues": ["Audit", "Deny", "Disabled"],
+        "metadata": {
+          "displayName": "Tag effect",
+          "description": "Passed through to the member sandbox-baseline policy's own tagEffect parameter — see policies/sandbox-baseline.json."
+        }
+      }
+    },
+    "policyDefinitionGroups": [],
+    "policyDefinitions": [
+      {
+        "policyDefinitionReferenceId": "sandbox-baseline",
+        "_policyDefinitionName": "pike-sandbox-baseline",
+        "parameters": {
+          "tagEffect": {
+            "value": "[parameters('tagEffect')]"
+          }
+        }
+      }
+    ]
+  }
+}

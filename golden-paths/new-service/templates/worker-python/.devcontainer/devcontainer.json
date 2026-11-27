@@ -1,0 +1,15 @@
+{
+  "name": "pike-worker-python-dev",
+  "build": {
+    "dockerfile": "../Dockerfile",
+    "context": "..",
+    "target": "build"
+  },
+  "remoteUser": "root",
+  "postCreateCommand": "pip install --no-cache-dir --user -r requirements-dev.txt",
+  "customizations": {
+    "vscode": {
+      "extensions": ["ms-python.python"]
+    }
+  }
+}

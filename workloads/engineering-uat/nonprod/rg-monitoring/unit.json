@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "engineering-uat-nonprod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "engineering-uat-nonprod-rg-monitoring",
+  "resourceGroup": "rg-monitoring",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "nonprod",
+  "subscriptionId": "ab960d36-1dcc-4eb9-89f7-96378ee6c10c"
+}

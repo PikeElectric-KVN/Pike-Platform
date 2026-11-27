@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "fleet-nonprod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "fleet-nonprod-rg-infrastructure-qa-eastus",
+  "resourceGroup": "rg-infrastructure-qa-eastus",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "nonprod",
+  "subscriptionId": "415b82a0-fa70-44b9-855b-2b8478201756"
+}

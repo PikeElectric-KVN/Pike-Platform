@@ -1,0 +1,19 @@
+{
+  "$schema": "../../../../../../workload-requests/request.schema.json",
+  "workload": "crew-sync",
+  "applicationName": "Crew Sync",
+  "owner": "field-services-team",
+  "costCenter": "CC-FIELDSERVICES",
+  "environments": ["dev", "qa", "uat"],
+  "githubRepo": "crew-sync",
+  "githubRepoId": "1400000002",
+  "components": [
+    { "name": "crew-sync-api", "archetype": "api-service" },
+    { "name": "crew-sync-consumer", "archetype": "worker", "secrets": "readwrite" },
+    { "name": "crew-sync-nightly", "archetype": "container-apps-job" },
+    { "name": "crew-sync-web", "archetype": "static-frontend" }
+  ],
+  "secretsOfficers": [
+    { "name": "Azure - Field Services Non-Prod Contributor", "objectId": "af296139-56ca-47ff-8910-fb5530e7a65d" }
+  ]
+}

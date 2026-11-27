@@ -1,0 +1,15 @@
+// PSRule validation fixture — not a real environment deployment config.
+using 'main.bicep'
+
+param workloadName = 'psrtest'
+param environment = 'dev'
+param logAnalyticsWorkspaceId = '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-psrule-test/providers/Microsoft.OperationalInsights/workspaces/law-psrule-test'
+param skuName = 'Standard_B2s'
+param tier = 'Burstable'
+param delegatedSubnetId = '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-psrule-test/providers/Microsoft.Network/virtualNetworks/vnet-psrule-test/subnets/postgres-delegated'
+param privateDnsZoneId = '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-psrule-test/providers/Microsoft.Network/privateDnsZones/privatelink.postgres.database.azure.com'
+param entraAdminGroupId = '00000000-0000-0000-0000-000000000001'
+param entraAdminGroupName = 'Azure - psrtest Postgres Admins'
+param costCenter = 'CC-0000'
+param owner = 'platform-team'
+param applicationName = 'psrule-test'

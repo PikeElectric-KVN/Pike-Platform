@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "preston-binkley-sandbox-nonprod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "sandbox-nonprod-rg-az104-samodule",
+  "resourceGroup": "rg-az104-samodule",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "nonprod",
+  "subscriptionId": "97a2e368-ded8-4eaf-8033-4bd359b219b2"
+}

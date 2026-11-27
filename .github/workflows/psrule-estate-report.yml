@@ -1,0 +1,155 @@
+name: psrule-estate-report
+
+# Reports PSRule.Rules.Azure findings across every `mode: adoption` unit —
+# the live estate's security/tagging posture, not any one PR's correctness.
+# Found 2026-10-02: this used to run inline inside iac-ci.yml's
+# security-scan job, unscoped, on every single PR — the actual long pole in
+# that workflow once the *enforced*-unit scan got correctly narrowed to
+# affected units (see security-scan's own PSRule step). Scanning 326+
+# adoption units has nothing to do with what any individual PR changed
+# (same reasoning as drift-detect.yml, ADR-0010): an adoption unit's
+# findings only change when PSRule.Rules.Azure itself ships new rules, or
+# someone edits that unit's own file — neither of which is "every PR."
+#
+# Adoption units are REPORTED, not enforced (ADR-0007 §8, decided by Joel
+# 2026-09-28): they describe existing resources exactly as they are live,
+# so fixing a finding here would mean changing live infrastructure during
+# adoption, not a code change. This workflow is purely informational — it
+# never blocks a merge, because nothing merges through it.
+#
+# One open issue, updated in place, closed when clean — same pattern as
+# drift-detect.yml and for the same reason: an unowned recurring alarm
+# that nobody can close is worse than no alarm.
+
+on:
+  schedule:
+    - cron: "0 5 * * 0"   # Sundays 05:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: psrule-estate-report
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Resolve standalone Bicep CLI
+        # Same resolution-with-retry logic as iac-ci.yml's lint/security-scan
+        # steps — keep all three in sync if any changes.
+        run: |
+          for attempt in 1 2 3; do
+            az bicep install
+            BICEP_PATH=$(command -v bicep || find "$HOME" -maxdepth 4 -iname "bicep" -type f 2>/dev/null | head -1)
+            if [ -n "$BICEP_PATH" ] && "$BICEP_PATH" --version >/dev/null 2>&1; then
+              echo "Resolved and verified standalone Bicep CLI at: $BICEP_PATH ($("$BICEP_PATH" --version))"
+              echo "PSRULE_AZURE_BICEP_PATH=$BICEP_PATH" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            echo "Attempt $attempt: bicep not found or not runnable at '${BICEP_PATH:-<none>}', retrying..." >&2
+            sleep 5
+          done
+          echo "::error::Standalone Bicep CLI not found/runnable after 3 attempts." >&2
+          exit 1
+
+      - name: Install PSRule.Rules.Azure
+        shell: pwsh
+        run: Install-Module -Name PSRule.Rules.Azure -RequiredVersion 1.47.0 -Scope CurrentUser -Force -Repository PSGallery
+
+      - name: Scan every adoption-mode unit
+        id: scan
+        shell: pwsh
+        run: |
+          $units = bash ci/units/validate-units.sh --json | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw "validate-units failed" }
+          $adoption = @($units | Where-Object { $_.mode -eq 'adoption' })
+          Import-Module PSRule.Rules.Azure
+
+          $summary = @("### PSRule on adoption-mode units: reported, not enforced (ADR-0007 §8)", "")
+          if ($adoption.Count -eq 0) {
+            $summary += "No adoption-mode units in the repo."
+            $report = @()
+          } else {
+            $adoptFiles = @($adoption | ForEach-Object { (Resolve-Path $_.parameters).Path })
+            $report = @(Invoke-PSRule -Module PSRule.Rules.Azure -InputPath $adoptFiles -Format File -Outcome Fail, Error -WarningAction SilentlyContinue)
+            $summary += "$($adoption.Count) adoption unit(s), $($report.Count) finding(s). This is the live estate's remediation list, fixed through code once each unit is managed."
+            $summary += ""
+            if ($report.Count -gt 0) {
+              $summary += "| Rule | Findings | Resources |"
+              $summary += "|---|---|---|"
+              $report | Group-Object RuleName | Sort-Object Count -Descending | ForEach-Object {
+                $summary += "| $($_.Name) | $($_.Count) | $((($_.Group.TargetName | Sort-Object -Unique) -join ', ')) |"
+              }
+            }
+          }
+          $summary -join "`n" | Out-File -FilePath report.md -Encoding utf8
+          Get-Content report.md | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          "findings=$($report.Count)" >> $env:GITHUB_OUTPUT
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: psrule-estate-report-${{ github.run_id }}
+          path: report.md
+          retention-days: 90
+
+      # One open issue, updated in place — never a new one per run.
+      - name: Report findings
+        if: steps.scan.outputs.findings != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          TITLE="PSRule findings on adoption-mode units (live estate posture)"
+          {
+            echo "The scheduled estate-wide PSRule scan found findings on adoption-mode units."
+            echo ""
+            echo "**This is expected, not a regression.** Adoption units describe existing"
+            echo "resources exactly as they are live (ADR-0007 §8) — findings here are the"
+            echo "brownfield estate's actual security/tagging posture, not something any PR"
+            echo "introduced. They get fixed through code once a unit moves to managed mode,"
+            echo "not by editing the adoption unit itself."
+            echo ""
+            echo "- Run: ${RUN_URL}"
+            echo ""
+            cat report.md
+          } > issue-body.md
+
+          gh label create psrule-estate --color 0E8A16 --force \
+            --description "Adoption-mode PSRule findings — live estate posture, not a per-PR issue" >/dev/null
+
+          EXISTING=$(gh issue list --state open --label psrule-estate --limit 100 \
+                       --json number,title --jq "[.[] | select(.title == \"$TITLE\")][0].number // empty")
+          if [ -n "$EXISTING" ]; then
+            gh issue edit "$EXISTING" --body-file issue-body.md
+            gh issue comment "$EXISTING" --body "Still finding issues as of ${RUN_URL}"
+            echo "Updated issue #${EXISTING}."
+          else
+            gh issue create --title "$TITLE" --body-file issue-body.md \
+              --label psrule-estate > new-issue.txt
+            echo "Opened $(cat new-issue.txt)."
+          fi
+
+      - name: Close the issue when the estate is clean
+        if: steps.scan.outputs.findings == '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          TITLE="PSRule findings on adoption-mode units (live estate posture)"
+          EXISTING=$(gh issue list --state open --label psrule-estate --limit 100 \
+                       --json number,title --jq "[.[] | select(.title == \"$TITLE\")][0].number // empty")
+          if [ -n "$EXISTING" ]; then
+            gh issue close "$EXISTING" --comment "No PSRule findings on adoption units as of ${RUN_URL}."
+            echo "Closed issue #${EXISTING}."
+          fi

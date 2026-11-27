@@ -1,0 +1,58 @@
+{
+  "$comment": "Hand-maintained list of what the platform supports and refuses, with sources. Later this becomes the single platform catalog that CI's merge-policy check also reads (MCP advises, CI decides). Capabilities with a folder under pike-platform's capabilities/ are NOT listed here (the database engines and their tiers, and storage): the request engine reads them from there, each with its own status.",
+  "environments": ["dev", "qa", "uat", "prod"],
+  "escalation": "docs/capability-intake.md in PikeElectric/pike-platform: open a capability-request issue describing the outcome you need",
+  "supported": {
+    "database": {
+      "description": "PostgreSQL Flexible Server through the workload request's database section (check_request), or Azure SQL Database through golden-paths/database-request. Entra-only auth, private networking only. Engine and tier must come from the approved catalog.",
+      "source": "the workload request's database section (plan P3) for postgresql-flexible-server; golden-paths/database-request (AGENTS.md section 2.3) for sql-database",
+      "aliases": ["db", "sql", "postgres", "postgresql", "azure-sql", "sql-database", "postgresql-flexible-server", "database"]
+    },
+    "container-app": {
+      "description": "A containerized app on the domain's shared Azure Container Apps environment, built and deployed by the build-deploy golden path. Comes with its own Key Vault and a GitHub OIDC deploy identity (modules/app-platform-stack).",
+      "source": "golden-paths/build-deploy, modules/app-platform-stack (AGENTS.md section 2.2)",
+      "archetypes": ["api-service", "worker", "container-apps-job", "static-frontend"],
+      "aliases": ["container-app", "containerapp", "app", "api", "web-app", "worker", "job", "service", "container-apps-job", "static-frontend", "api-service"]
+    }
+  },
+  "unsupported": {
+    "virtual-machine": {
+      "aliases": ["vm", "virtual-machine", "virtual machine", "windows-vm", "linux-vm"],
+      "reason": "Not offered for new work. Under Pike's tier model (proposed by Joel 2026-11-18; leadership has final say on tier contents) virtual machines are legacy: VMs already in the tenant stay supported, but nothing new is built on them. The default compute is Azure Container Apps (ADR-0002); ask for a container-app. If a vendor product genuinely requires a VM, open a capability request (docs/capability-intake.md) -- that is cloud-team-led work, not self-service."
+    },
+    "aks": {
+      "aliases": ["aks", "kubernetes", "k8s"],
+      "reason": "AKS is an escalation path, not the default compute (ADR-0002). The default is Azure Container Apps; ask for a container-app unless you meet ADR-0002's escalation criteria."
+    },
+    "app-service": {
+      "aliases": ["app-service", "appservice", "web app for containers", "function-app", "functions", "azure-functions"],
+      "reason": "Not in the catalog. The default compute is Azure Container Apps (AGENTS.md section 2.2); a container-apps-job covers most scheduled or event-driven work."
+    },
+    "cosmos-db": {
+      "aliases": ["cosmos", "cosmosdb", "cosmos-db", "documentdb", "mongodb"],
+      "reason": "Not in the database catalog (only sql-database and postgresql-flexible-server are approved)."
+    },
+    "redis": {
+      "aliases": ["redis", "cache", "azure-cache"],
+      "reason": "No Redis module or catalog entry."
+    },
+    "azure-openai": {
+      "aliases": ["openai", "azure-openai", "aoai", "ai-foundry", "foundry"],
+      "reason": "No module yet (90-day SOW D-2, not started)."
+    },
+    "app-identity": {
+      "aliases": ["entra-app", "app-registration", "app-identity", "client-secret"],
+      "reason": "The app-identity-request golden path exists but has never run for real, and no identity is allowed to create Entra apps yet (GAPS #40). Container apps already get a GitHub OIDC deploy identity without this."
+    }
+  },
+  "platform_only": {
+    "$comment": "Things app teams may never request through self-service, per ADR-0011's protected paths. These go to the cloud team.",
+    "aliases": {
+      "network": ["vnet", "virtual-network", "subnet", "peering", "route", "route-table", "nsg", "dns", "private-dns", "firewall", "network", "load-balancer", "load balancer", "loadbalancer", "lb"],
+      "identity-and-rbac": ["role-assignment", "rbac", "role", "permission", "owner-role", "contributor", "service-principal"],
+      "subscriptions-and-domains": ["subscription", "new-subscription", "management-group", "new-domain", "landing-zone"],
+      "policy": ["policy", "azure-policy", "initiative"]
+    },
+    "reason": "This is cloud-team-only (ADR-0011 protected paths: network, identity and RBAC, subscriptions, landing zone, policy). App teams consume these; they don't change them."
+  }
+}

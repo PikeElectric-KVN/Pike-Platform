@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "microsoft-azure-enterprise-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "microsoft-azure-enterprise-prod-luisbasicbot",
+  "resourceGroup": "LUISbasicbot",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "b0581a21-6e46-4017-b0f1-3530d11b35b3"
+}

@@ -1,0 +1,18 @@
+{
+  "name": "ai-dev-factory-orchestrator",
+  "version": "1.0.0",
+  "description": "BACKLOG.md E23/E24 -- Sandcastle-based sandbox/branch/merge-back orchestration for the AI Development Factory's fulfillment step, replacing implement-request.sh's manual git dance.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "implement": "tsx implement.mts"
+  },
+  "dependencies": {
+    "@ai-hero/sandcastle": "^0.12.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.3",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}

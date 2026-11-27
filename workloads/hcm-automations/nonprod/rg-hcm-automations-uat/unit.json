@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "hcm-automations-nonprod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "hcm-automations-nonprod-rg-hcm-automations-uat",
+  "resourceGroup": "rg-hcm-automations-uat",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "nonprod",
+  "subscriptionId": "90f2161c-3a2e-4510-bd26-28fa111ad81f"
+}

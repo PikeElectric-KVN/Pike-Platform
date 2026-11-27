@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "alithya-avd-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "alithya-avd-prod-rg-alithya-avd-infrastructure-centralindia",
+  "resourceGroup": "rg-alithya-avd-infrastructure-centralindia",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "89c17354-a47f-4604-a381-42c888e59304"
+}

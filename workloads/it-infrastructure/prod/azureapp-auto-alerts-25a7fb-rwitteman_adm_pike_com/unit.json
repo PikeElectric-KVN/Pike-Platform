@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "it-infrastructure-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "it-infrastructure-prod-azureapp-auto-alerts-25a7fb-rwitteman-adm-pike-com",
+  "resourceGroup": "azureapp-auto-alerts-25a7fb-rwitteman_adm_pike_com",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "c034023e-30f9-4cc2-bb48-3e2dd650e85f"
+}

@@ -1,0 +1,70 @@
+name: deploy-facts
+
+# Implementation plan R6: deploy facts are pulled nightly, not pushed by
+# build-deploy. One read-only Resource Graph query reads every Container App
+# and Container Apps job (image, active revision, URL, last change) and the
+# request engine joins them to the service registry
+# (platform-mcp/pike_request_engine/live.py): what's running and who owns it,
+# plus what the registry and Azure disagree on.
+#
+# Artifact, not a commit, like the registry itself (R1) and the inventory
+# snapshot: nothing generated is committed. The markdown goes to the job
+# summary, so the latest run's page is the view.
+#
+# READ-ONLY, under the plan identity (Reader + Pike IaC What-If Operator),
+# from main only, as drift-detect and what-if-snapshot. No new RBAC: the
+# query sees what that identity can already read. Its export allowlist is
+# live.QUERY (container names and images, never the env or secrets).
+#
+# Turn off with repo variable DEPLOY_FACTS_ENABLED=false.
+
+on:
+  schedule:
+    - cron: "0 5 * * *"   # daily 05:00 UTC, after drift-detect
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-facts
+  cancel-in-progress: false
+
+jobs:
+  facts:
+    runs-on: ubuntu-latest
+    if: vars.DEPLOY_FACTS_ENABLED != 'false' && github.ref == 'refs/heads/main'
+    environment: plan
+    timeout-minutes: 15
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+
+      - name: Azure login (OIDC, read-only plan identity)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_PLAN_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+
+      - name: Install the Resource Graph CLI extension
+        run: az extension add --name resource-graph --upgrade --only-show-errors
+
+      - name: Pull deploy facts and join them to the registry
+        run: |
+          mkdir -p deploy-facts
+          uv run --quiet --locked --no-dev --project platform-mcp \
+            python -m pike_request_engine.live --root . --azure \
+              --rows-out deploy-facts/rows.json \
+              --markdown deploy-facts/whats-running.md \
+            > deploy-facts/whats-running.json
+          cat deploy-facts/whats-running.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: deploy-facts-${{ github.run_id }}
+          path: deploy-facts/
+          retention-days: 30

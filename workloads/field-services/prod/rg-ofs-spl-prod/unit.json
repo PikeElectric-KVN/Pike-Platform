@@ -1,0 +1,17 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "name": "field-services-prod-rg-ofs-spl-prod",
+  "scope": "resourceGroup",
+  "resourceGroup": "rg-ofs-spl-prod",
+  "subscriptionId": "368a720d-0c06-465b-aefe-9d5645f77283",
+  "mode": "managed",
+  "stage": "prod",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "dependsOn": [
+    "field-services-prod-subscription",
+    "field-services-prod-rg-fieldservices-shared-prod"
+  ]
+}

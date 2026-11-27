@@ -1,0 +1,13 @@
+{
+  "$schema": "../../../../../workload-requests/request.schema.json",
+  "workload": "pdf-extractor",
+  "applicationName": "AEP Oncor PDF Extractor",
+  "owner": "field-services-team",
+  "costCenter": "CC-FIELDSERVICES",
+  "environments": ["dev", "qa", "uat"],
+  "githubRepo": "aep-oncor-pdf-extractor",
+  "githubRepoId": "1393462073",
+  "secretsOfficers": [
+    { "name": "Azure - Field Services Non-Prod Contributor", "objectId": "af296139-56ca-47ff-8910-fb5530e7a65d" }
+  ]
+}

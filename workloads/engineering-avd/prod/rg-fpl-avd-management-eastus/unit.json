@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "engineering-avd-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "engineering-avd-prod-rg-fpl-avd-management-eastus",
+  "resourceGroup": "rg-fpl-avd-management-eastus",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "e1d047b6-f4f1-41a7-bbab-0459a254f7d5"
+}

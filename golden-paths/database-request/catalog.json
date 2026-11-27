@@ -1,0 +1,46 @@
+{
+  "sql-database": {
+    "module": "modules/sql-database",
+    "description": "Azure SQL Database — relational, Entra-only auth (no SQL login/password).",
+    "tiers": {
+      "dev-small": {
+        "skuName": "GP_S_Gen5_2",
+        "skuTier": "GeneralPurpose",
+        "description": "General Purpose Serverless, 2 vCore ceiling. Auto-pauses when idle — dev/staging only."
+      },
+      "prod-standard": {
+        "skuName": "GP_Gen5_4",
+        "skuTier": "GeneralPurpose",
+        "zoneRedundant": true,
+        "backupStorageRedundancy": "Geo",
+        "backupRetentionDays": 35,
+        "description": "General Purpose, 4 vCore, provisioned (not serverless) — default prod tier. Zone-redundant, geo-redundant backup storage, 35-day point-in-time restore (G5)."
+      }
+    }
+  },
+  "postgresql-flexible-server": {
+    "module": "modules/postgresql-flexible-server",
+    "description": "Azure Database for PostgreSQL Flexible Server — Entra-only auth by default.",
+    "tiers": {
+      "dev-small": {
+        "skuName": "Standard_B2s",
+        "tier": "Burstable",
+        "description": "Burstable, 2 vCore — dev/staging only, not for sustained load. Not in East US 2: Azure has refused every new Burstable server there since about 2026-10-03 (GAPS.md #196); use dev-general-purpose."
+      },
+      "dev-general-purpose": {
+        "skuName": "Standard_D2ds_v5",
+        "tier": "GeneralPurpose",
+        "highAvailability": "Disabled",
+        "description": "General Purpose, 2 vCore, no HA — dev/staging only. Use it in East US 2, where Azure refuses new Burstable servers in every subscription (GAPS.md #196; MDM 2026-10-31, UnitTrack 2026-11-12)."
+      },
+      "prod-standard": {
+        "skuName": "Standard_D4ds_v5",
+        "tier": "GeneralPurpose",
+        "highAvailability": "ZoneRedundant",
+        "geoRedundantBackup": "Enabled",
+        "backupRetentionDays": 35,
+        "description": "General Purpose, 4 vCore — default prod tier. Zone-redundant HA, geo-redundant backup, 35-day point-in-time restore (G5). Geo-redundant backup is set when the server is created and can't be changed later."
+      }
+    }
+  }
+}

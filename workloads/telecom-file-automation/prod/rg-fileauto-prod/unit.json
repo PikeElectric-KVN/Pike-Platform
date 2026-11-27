@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "telecom-file-automation-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "telecom-file-automation-prod-rg-fileauto-prod",
+  "resourceGroup": "rg-fileauto-prod",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "501e294f-6b57-40dd-ba33-c5dc5d30cba0"
+}

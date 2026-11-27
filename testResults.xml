@@ -1,0 +1,172 @@
+﻿<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<test-results xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="nunit_schema_2.5.xsd" name="Pester" total="62" errors="0" failures="2" not-run="0" inconclusive="0" ignored="0" skipped="0" invalid="0" date="2026-10-30" time="10:18:47">
+  <environment os-version="25.6.0" user-domain="" nunit-version="2.5.8.0" platform="Darwin" clr-version="10.0.11" machine-name="MBP-G61PKTCYGV.local" cwd="/private/tmp/claude-501/-Users-jschrocks-Development-cloned-repos-pike-platform/868d237b-260b-40d3-919f-3f0157ea26c7/scratchpad/whatifwt" user="jschrocks" />
+  <culture-info current-culture="en-US" current-uiculture="en-US" />
+  <test-suite type="TestFixture" name="Pester" executed="True" result="Failure" success="False" time="26.0893" asserts="0" description="Pester">
+    <results>
+      <test-suite type="TestFixture" name="/private/tmp/claude-501/-Users-jschrocks-Development-cloned-repos-pike-platform/868d237b-260b-40d3-919f-3f0157ea26c7/scratchpad/whatifwt/ci/what-if-gate/what-if-gate.tests.ps1" executed="True" result="Failure" success="False" time="26.0893" asserts="0" description="/private/tmp/claude-501/-Users-jschrocks-Development-cloned-repos-pike-platform/868d237b-260b-40d3-919f-3f0157ea26c7/scratchpad/whatifwt/ci/what-if-gate/what-if-gate.tests.ps1">
+        <results>
+          <test-suite type="TestFixture" name="evaluate-what-if.sh" executed="True" result="Success" success="True" time="1.7315" asserts="0" description="evaluate-what-if.sh">
+            <results>
+              <test-suite type="TestFixture" name="evaluate-what-if.sh.baseline" executed="True" result="Success" success="True" time="0.1527" asserts="0" description="evaluate-what-if.sh.baseline">
+                <results>
+                  <test-case description="passes creates and ignores (the shape iac-ci's network-dev what-if produces today)" name="evaluate-what-if.sh.baseline.passes creates and ignores (the shape iac-ci's network-dev what-if produces today)" time="0.1358" asserts="0" success="True" result="Success" executed="True" />
+                </results>
+              </test-suite>
+              <test-suite type="TestFixture" name="evaluate-what-if.sh.resource-delete" executed="True" result="Success" success="True" time="0.3135" asserts="0" description="evaluate-what-if.sh.resource-delete">
+                <results>
+                  <test-case description="blocks a resource deletion" name="evaluate-what-if.sh.resource-delete.blocks a resource deletion" time="0.1032" asserts="0" success="True" result="Success" executed="True" />
+                  <test-case description="passes when a reviewer applied the allow-resource-delete override" name="evaluate-what-if.sh.resource-delete.passes when a reviewer applied the allow-resource-delete override" time="0.0552" asserts="0" success="True" result="Success" executed="True" />
+                </results>
+              </test-suite>
+              <test-suite type="TestFixture" name="evaluate-what-if.sh.property-removal" executed="True" result="Success" success="True" time="0.5487" asserts="0" description="evaluate-what-if.sh.property-removal">
+                <results>
+                  <test-case description="blocks a removed array element (subnet) and a removed tag, reporting full paths" name="evaluate-what-if.sh.property-removal.blocks a removed array element (subnet) and a removed tag, reporting full paths" time="0.0658" asserts="0" success="True" result="Success" executed="True" />
+                  <test-case description="does not flag a plain Modify or a NoEffect read-only delta as a removal" name="evaluate-what-if.sh.property-removal.does not flag a plain Modify or a NoEffect read-only delta as a removal" time="0.0547" asserts="0" success="True" result="Success" executed="True" />
+                  <test-case description="a different rule's override does not unblock it" name="evaluate-what-if.sh.property-removal.a different rule's override does not unblock it" time="0.0511" asserts="0" success="True" result="Success" executed="True" />
+                  <test-case description="passes with the allow-property-removal override" name="evaluate-what-if.sh.property-removal.passes with the allow-property-removal override" time="0.0608" asserts="0" success="True" result="Success" executed="True" />
+                </results>
+              </test-suite>
+              <test-suite type="TestFixture" name="evaluate-what-if.sh.adoption mode" executed="True" result="Success" success="True" time="0.8935" asserts="0" description="evaluate-what-if.sh.adoption mode">
+                <results>
+                  <test-case description="blocks a Create in adoption mode, but still allows one in managed mode" name="evaluate-what-if.sh.adoption mode.blocks a Create in adoption mode, but still allows one in managed mode" time="0.1157" asserts="0" success="True" result="Success" executed="True" />
+                  <test-case description="passes a zero-diff adoption, counting NoEffect-only Modify as noise-only" name="evaluate-what-if.sh.adoption mode.passes a zero-diff adoption, counting NoEffect-only Modify as noise-only" time="0.0562" asserts="0" success="True" result="Success" executed="True" />
+                  <test-case description="blocks any property drift in adoption mode" name="evaluate-what-if.sh.adoption mode.blocks any property drift in adoption mode" time="0.0589" asserts="0" success="True" result="Success" executed="True" />
+                  <test-case description="allows the same drift in managed mode (a normal intentional change)" name="evaluate-what-if.sh.adoption mode.allows the same drift in managed mode (a normal intentional change)" time="0.0564" asserts="0" success="True" result="Success" executed="True" />
+                  <test-case description="reports removals separately from drift in adoption mode" name="evaluate-what-if.sh.adoption mode.reports removals separately from drift in adoption mode" time="0.0545" asserts="0" success="True" result="Success" executed="True" />
+                </results>
+              </test-suite>
+              <test-suite type="TestFixture" name="evaluate-what-if.sh.unverifiable" executed="True" result="Success" success="True" time="1.0058" asserts="0" description="evaluate-what-if.sh.unverifiable">
+                <results>
+                  <test-case description="warns but passes in managed mode" name="evaluate-what-if.sh.unverifiable.warns but passes in managed mode" time="0.0532" asserts="0" success="True" result="Success" executed="True" />
+                  <test-case description="blocks in adoption mode" name="evaluate-what-if.sh.unverifiable.blocks in adoption mode" time="0.0569" asserts="0" success="True" result="Success" executed="True" />
+                </results>
+              </test-suite>
+              <test-suite type="TestFixture" name="evaluate-what-if.sh.what-if-error" executed="True" result="Success" success="True" time="1.1147" asserts="0" description="evaluate-what-if.sh.what-if-error">
+                <results>
+                  <test-case description="blocks and surfaces the error message" name="evaluate-what-if.sh.what-if-error.blocks and surfaces the error message" time="0.0534" asserts="0" success="True" result="Success" executed="True" />
+                  <test-case description="cannot be overridden" name="evaluate-what-if.sh.what-if-error.cannot be overridden" time="0.0534" asserts="0" success="True" result="Success" executed="True" />
+                </results>
+              </test-suite>
+              <test-suite type="TestFixture" name="evaluate-what-if.sh.subscription scope (ADR-0007 Phase 4)" executed="True" result="Success" success="True" time="1.2452" asserts="0" description="evaluate-what-if.sh.subscription scope (ADR-0007 Phase 4)">
+                <results>
+                  <test-case description="blocks property removals on subscription-level resources in adoption mode, and passes NoChange RGs" name="evaluate-what-if.sh.subscription scope (ADR-0007 Phase 4).blocks property removals on subscription-level resources in adoption mode, and passes NoChange RGs" time="0.0545" asserts="0" success="True" result="Success" executed="True" />
+                  <test-case description="resolves subscription-level resource types for noise matching" name="evaluate-what-if.sh.subscription scope (ADR-0007 Phase 4).resolves subscription-level resource types for noise matching" time="0.0717" asserts="0" success="True" result="Success" executed="True" />
+                </results>
+              </test-suite>
+              <test-suite type="TestFixture" name="evaluate-what-if.sh.noise suppression" executed="True" result="Success" success="True" time="1.5475" asserts="0" description="evaluate-what-if.sh.noise suppression">
+                <results>
+                  <test-case description="drops a matching delta only for the listed resource type" name="evaluate-what-if.sh.noise suppression.drops a matching delta only for the listed resource type" time="0.0639" asserts="0" success="True" result="Success" executed="True" />
+                  <test-case description="a wildcard resourceType matches any type, for genuinely cross-cutting patterns" name="evaluate-what-if.sh.noise suppression.a wildcard resourceType matches any type, for genuinely cross-cutting patterns" time="0.0617" asserts="0" success="True" result="Success" executed="True" />
+                  <test-case description="a wildcard entry still respects its path pattern" name="evaluate-what-if.sh.noise suppression.a wildcard entry still respects its path pattern" time="0.0669" asserts="0" success="True" result="Success" executed="True" />
+                  <test-case description="rejects a noise entry without a reason" name="evaluate-what-if.sh.noise suppression.rejects a noise entry without a reason" time="0.0433" asserts="0" success="True" result="Success" executed="True" />
+                  <test-case description="the checked-in noise.json is valid (every entry has a reason)" name="evaluate-what-if.sh.noise suppression.the checked-in noise.json is valid (every entry has a reason)" time="0.0638" asserts="0" success="True" result="Success" executed="True" />
+                </results>
+              </test-suite>
+              <test-suite type="TestFixture" name="evaluate-what-if.sh.input validation and report" executed="True" result="Success" success="True" time="1.7271" asserts="0" description="evaluate-what-if.sh.input validation and report">
+                <results>
+                  <test-case description="rejects an unknown mode" name="evaluate-what-if.sh.input validation and report.rejects an unknown mode" time="0.0321" asserts="0" success="True" result="Success" executed="True" />
+                  <test-case description="rejects a missing input file" name="evaluate-what-if.sh.input validation and report.rejects a missing input file" time="0.0348" asserts="0" success="True" result="Success" executed="True" />
+                  <test-case description="rejects invalid JSON" name="evaluate-what-if.sh.input validation and report.rejects invalid JSON" time="0.0425" asserts="0" success="True" result="Success" executed="True" />
+                  <test-case description="appends a markdown report naming the verdict, rule and override label" name="evaluate-what-if.sh.input validation and report.appends a markdown report naming the verdict, rule and override label" time="0.0673" asserts="0" success="True" result="Success" executed="True" />
+                </results>
+              </test-suite>
+            </results>
+          </test-suite>
+          <test-suite type="TestFixture" name="select-units.sh (ADR-0010 drift selection)" executed="True" result="Success" success="True" time="5.1109" asserts="0" description="select-units.sh (ADR-0010 drift selection)">
+            <results>
+              <test-case description="emits the shape run-gate consumes, so --units needs no special casing" name="select-units.sh (ADR-0010 drift selection).emits the shape run-gate consumes, so --units needs no special casing" time="0.3563" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="selects only adoption units, which is what a drift run is about" name="select-units.sh (ADR-0010 drift selection).selects only adoption units, which is what a drift run is about" time="0.3651" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="filters by stage, which is what makes the nightly/weekly split possible" name="select-units.sh (ADR-0010 drift selection).filters by stage, which is what makes the nightly/weekly split possible" time="0.6936" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="combines mode and stage" name="select-units.sh (ADR-0010 drift selection).combines mode and stage" time="0.3254" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="reports an empty selection as success, not failure" name="select-units.sh (ADR-0010 drift selection).reports an empty selection as success, not failure" time="0.3433" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="records what it selected on, so a drift report says why a unit is in it" name="select-units.sh (ADR-0010 drift selection).records what it selected on, so a drift report says why a unit is in it" time="0.3194" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="rejects an unknown argument rather than silently selecting everything" name="select-units.sh (ADR-0010 drift selection).rejects an unknown argument rather than silently selecting everything" time="0.0447" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="hands run-gate a list it can actually preview" name="select-units.sh (ADR-0010 drift selection).hands run-gate a list it can actually preview" time="0.8891" asserts="0" success="True" result="Success" executed="True" />
+            </results>
+          </test-suite>
+          <test-suite type="TestFixture" name="run-gate.sh" executed="True" result="Failure" success="False" time="25.934" asserts="0" description="run-gate.sh">
+            <results>
+              <test-suite type="TestFixture" name="run-gate.sh.without --units: every active unit in the repo" executed="True" result="Success" success="True" time="20.7853" asserts="0" description="run-gate.sh.without --units: every active unit in the repo">
+                <results>
+                  <test-case description="discovers and previews the repo's units" name="run-gate.sh.without --units: every active unit in the repo.discovers and previews the repo's units" time="0.2689" asserts="0" success="True" result="Success" executed="True" />
+                  <test-case description="refuses to run if the repo's units are invalid" name="run-gate.sh.without --units: every active unit in the repo.refuses to run if the repo's units are invalid" time="0.1166" asserts="0" success="True" result="Success" executed="True" />
+                </results>
+              </test-suite>
+              <test-case description="produces a byte-identical report at any concurrency (ADR-0010)" name="run-gate.sh.produces a byte-identical report at any concurrency (ADR-0010)" time="1.3943" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="still previews every unit when the count does not divide by the concurrency" name="run-gate.sh.still previews every unit when the count does not divide by the concurrency" time="0.5916" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="starts the next call as soon as any call finishes, not when a whole batch does" name="run-gate.sh.starts the next call as soon as any call finishes, not when a whole batch does" time="12.5994" asserts="0" success="False" result="Failure" executed="True">
+                <failure>
+                  <message>Expected regular expression 'StubTimeout' to not match '### Affected deployment units: 5 of 5
+- `workloads/demo/nonprod/rg-demo-1` (resourceGroup, managed): changed: workloads/demo/nonprod/rg-demo-1/main.bicepparam
+- `workloads/demo/nonprod/rg-demo-2` (resourceGroup, managed): changed: workloads/demo/nonprod/rg-demo-2/main.bicepparam
+- `workloads/demo/nonprod/rg-demo-3` (resourceGroup, managed): changed: workloads/demo/nonprod/rg-demo-3/main.bicepparam
+- `workloads/demo/nonprod/rg-demo-4` (resourceGroup, managed): changed: workloads/demo/nonprod/rg-demo-4/main.bicepparam
+- `workloads/demo/nonprod/rg-demo-5` (resourceGroup, managed): changed: workloads/demo/nonprod/rg-demo-5/main.bicepparam
+### What-if gate: `demo-nonprod-rg-demo-1` (managed mode): ❌ BLOCKED
+| Create | Modify | Noise-only | Delete | No change | Ignore | Unverifiable |
+|---|---|---|---|---|---|---|
+| 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+- ❌ **what-if-error** (block):  (ERROR: (StubTimeout) unit 1 waited for a batch)
+### What-if gate: `demo-nonprod-rg-demo-2` (managed mode): ✅ PASS
+| Create | Modify | Noise-only | Delete | No change | Ignore | Unverifiable |
+|---|---|---|---|---|---|---|
+| 4 | 0 | 0 | 0 | 0 | 1 | 0 |
+No findings.
+### What-if gate: `demo-nonprod-rg-demo-3` (managed mode): ✅ PASS
+| Create | Modify | Noise-only | Delete | No change | Ignore | Unverifiable |
+|---|---|---|---|---|---|---|
+| 4 | 0 | 0 | 0 | 0 | 1 | 0 |
+No findings.
+### What-if gate: `demo-nonprod-rg-demo-4` (managed mode): ✅ PASS
+| Create | Modify | Noise-only | Delete | No change | Ignore | Unverifiable |
+|---|---|---|---|---|---|---|
+| 4 | 0 | 0 | 0 | 0 | 1 | 0 |
+No findings.
+### What-if gate: `demo-nonprod-rg-demo-5` (managed mode): ✅ PASS
+| Create | Modify | Noise-only | Delete | No change | Ignore | Unverifiable |
+|---|---|---|---|---|---|---|
+| 4 | 0 | 0 | 0 | 0 | 1 | 0 |
+No findings.
+', but it did match.</message>
+                  <stack-trace>at (Get-Content $md -Raw) | Should -Not -Match "StubTimeout", /private/tmp/claude-501/-Users-jschrocks-Development-cloned-repos-pike-platform/868d237b-260b-40d3-919f-3f0157ea26c7/scratchpad/whatifwt/ci/what-if-gate/what-if-gate.tests.ps1:467</stack-trace>
+                </failure>
+              </test-case>
+              <test-case description="never has more calls in flight than the concurrency" name="run-gate.sh.never has more calls in flight than the concurrency" time="1.9375" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="lists static-only units (ps-rule.yaml) without previewing them" name="run-gate.sh.lists static-only units (ps-rule.yaml) without previewing them" time="0.3409" asserts="0" success="False" result="Failure" executed="True">
+                <failure>
+                  <message>Expected 1, but got 3.</message>
+                  <stack-trace>at ($run.AzArgs -split "`n" | Where-Object { $_ -match "deployment group what-if" }).Count | Should -Be 1, /private/tmp/claude-501/-Users-jschrocks-Development-cloned-repos-pike-platform/868d237b-260b-40d3-919f-3f0157ea26c7/scratchpad/whatifwt/ci/what-if-gate/what-if-gate.tests.ps1:506</stack-trace>
+                </failure>
+              </test-case>
+              <test-case description="rejects a concurrency that is not a positive integer" name="run-gate.sh.rejects a concurrency that is not a positive integer" time="0.142" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="defaults to serial when no --concurrency is given" name="run-gate.sh.defaults to serial when no --concurrency is given" time="0.2866" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="every workflow that runs the gate passes --concurrency" name="run-gate.sh.every workflow that runs the gate passes --concurrency" time="0.0201" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="recovers the real error when the az CLI discards it (--debug retry)" name="run-gate.sh.recovers the real error when the az CLI discards it (--debug retry)" time="0.3577" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="leaves an ordinary what-if failure alone" name="run-gate.sh.leaves an ordinary what-if failure alone" time="0.1848" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="previews each unit with its RG, subscription, template and param file" name="run-gate.sh.previews each unit with its RG, subscription, template and param file" time="0.1761" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="previews every unit in the list" name="run-gate.sh.previews every unit in the list" time="0.3973" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="exits 2 when a unit is blocked" name="run-gate.sh.exits 2 when a unit is blocked" time="0.1685" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="applies each unit's own mode" name="run-gate.sh.applies each unit's own mode" time="0.3954" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="passes --allow through to the evaluator" name="run-gate.sh.passes --allow through to the evaluator" time="0.1688" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="never exits 0 when the az call itself crashes partway (bash 3.2 fail-open regression, 2026-09-27)" name="run-gate.sh.never exits 0 when the az call itself crashes partway (bash 3.2 fail-open regression, 2026-09-27)" time="0.131" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="turns a failed az what-if call into a blocking what-if-error, never a skip" name="run-gate.sh.turns a failed az what-if call into a blocking what-if-error, never a skip" time="0.1749" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="skips planned units (no subscription yet) but lists them in the report" name="run-gate.sh.skips planned units (no subscription yet) but lists them in the report" time="0.076" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="calls out a wide blast radius in the report" name="run-gate.sh.calls out a wide blast radius in the report" time="0.1642" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="reports zero affected units clearly and previews nothing" name="run-gate.sh.reports zero affected units clearly and previews nothing" time="0.073" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="rejects a malformed --units file" name="run-gate.sh.rejects a malformed --units file" time="0.0565" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="previews a subscription unit with a subscription-scope what-if (ADR-0007 Phase 4)" name="run-gate.sh.previews a subscription unit with a subscription-scope what-if (ADR-0007 Phase 4)" time="0.1686" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="refuses a subscription unit without a location, rather than guessing" name="run-gate.sh.refuses a subscription unit without a location, rather than guessing" time="0.129" asserts="0" success="True" result="Success" executed="True" />
+              <test-suite type="ParameterizedTest" name="run-gate.sh.rejects &lt;_&gt; scope, which it doesn't support yet, rather than skipping it" executed="True" result="Success" success="True" time="0.2582" asserts="0" description="rejects &lt;_&gt; scope, which it doesn't support yet, rather than skipping it">
+                <results>
+                  <test-case description="rejects managementGroup scope, which it doesn't support yet, rather than skipping it" name="run-gate.sh.rejects managementGroup scope, which it doesn't support yet, rather than skipping it" time="0.1355" asserts="0" success="True" result="Success" executed="True" />
+                  <test-case description="rejects tenant scope, which it doesn't support yet, rather than skipping it" name="run-gate.sh.rejects tenant scope, which it doesn't support yet, rather than skipping it" time="0.1227" asserts="0" success="True" result="Success" executed="True" />
+                </results>
+              </test-suite>
+            </results>
+          </test-suite>
+        </results>
+      </test-suite>
+    </results>
+  </test-suite>
+</test-results>

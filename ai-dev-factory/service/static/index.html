@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AI Development Factory — Live Status</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { background: #0b0d12; color: #e6e8ee; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 0; padding: 0; }
+
+  .topbar { display: flex; align-items: center; justify-content: space-between; padding: 14px 24px; border-bottom: 1px solid #1b1e27; background: #0e1016; flex-wrap: wrap; gap: 10px; }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand .mark { width: 26px; height: 26px; border-radius: 7px; background: linear-gradient(135deg,#5eb0f0,#4ade80); display:flex; align-items:center; justify-content:center; font-weight:700; font-size:13px; color:#0b0d12; }
+  .brand .name { font-weight: 600; font-size: 14.5px; }
+  .brand .env { font-size: 11px; color: #8a8f9c; background: #1b1e27; padding: 2px 8px; border-radius: 999px; margin-left: 4px; }
+  .brand .dev-badge { font-size: 11px; background: #4a3a1a; color: #f0b954; padding: 2px 8px; border-radius: 999px; margin-left: 4px; }
+  .subtitle { color: #8a8f9c; font-size: 12.5px; }
+
+  .body { padding: 22px 24px; max-width: 1100px; margin: 0 auto; }
+
+  .stats { display: grid; grid-template-columns: repeat(4,1fr); gap: 12px; margin-bottom: 22px; }
+  .stat { background: #12141b; border: 1px solid #1b1e27; border-radius: 10px; padding: 14px 16px; }
+  .stat .num { font-size: 22px; font-weight: 600; }
+  .stat .label { font-size: 12px; color: #8a8f9c; margin-top: 2px; }
+  .stat.running .num { color: #5eb0f0; }
+  .stat.completed .num { color: #4ade80; }
+  .stat.needs .num { color: #f0b954; }
+
+  .section-title { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: #8a8f9c; margin: 0 0 10px 0; }
+
+  .empty { color: #8a8f9c; font-size: 13px; }
+
+  .job { border: 1px solid #1b1e27; border-radius: 10px; margin-bottom: 10px; background: #12141b; overflow: hidden; }
+  .job > summary { list-style: none; }
+  .job > summary::-webkit-details-marker { display: none; }
+  .job-row { display: flex; align-items: center; justify-content: space-between; padding: 13px 16px; cursor: pointer; gap: 10px; }
+  .job-row:hover { background: #151822; }
+  .job-row:focus-visible { outline: 2px solid #5eb0f0; outline-offset: -2px; }
+  .job-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .job-title { font-size: 13.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .job-sub { font-size: 11.5px; color: #8a8f9c; margin-top: 2px; }
+  .run-type { font-size: 10.5px; background: #1b1e27; color: #8a8f9c; padding: 2px 7px; border-radius: 999px; flex-shrink: 0; }
+  .model-badge { font-size: 10.5px; background: #1a2a3a; color: #5eb0f0; padding: 2px 7px; border-radius: 999px; flex-shrink: 0; }
+  .job-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+  .status { font-size: 11px; padding: 3px 10px; border-radius: 999px; text-transform: uppercase; letter-spacing: 0.03em; font-weight: 600; white-space: nowrap; }
+  .status.received { background: #2a2e3a; color: #a9afc0; }
+  .status.needs-info { background: #4a3a1a; color: #f0b954; }
+  .status.ready-to-implement { background: #1a3a2a; color: #4ade80; }
+  .status.refused { background: #3a1a1a; color: #f87171; }
+  .status.running { background: #1a2a3a; color: #5eb0f0; }
+  .status.dispatched-to-developer-agent { background: #1a2a3a; color: #5eb0f0; }
+  .status.done { background: #1a3a2a; color: #4ade80; }
+  .status.delivered { background: #1a3a2a; color: #4ade80; }
+  .status.failed { background: #3a1a1a; color: #f87171; }
+  .status.delivery-failed { background: #3a1a1a; color: #f87171; }
+  .chevron { color: #565b68; font-size: 11px; transition: transform 0.15s ease; }
+  .job[open] .chevron { transform: rotate(90deg); }
+
+  .job-detail { border-top: 1px solid #1b1e27; padding: 16px; background: #0f1117; }
+  .detail-grid { display: grid; grid-template-columns: 1.4fr 1fr; gap: 16px; }
+  @media (max-width: 720px) { .detail-grid { grid-template-columns: 1fr; } .stats { grid-template-columns: repeat(2,1fr); } }
+  .panel-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: #565b68; margin-bottom: 6px; }
+  .prompt-box, .log-box, .request-box { background: #0b0d12; border: 1px solid #1b1e27; border-radius: 8px; padding: 10px 12px; font-size: 12px; max-height: 220px; overflow-y: auto; }
+  .prompt-box, .request-box { white-space: pre-wrap; font-family: ui-monospace, "SF Mono", monospace; line-height: 1.5; color: #b8bcc8; }
+  .log-box { color: #b8bcc8; }
+  .log-line { margin-bottom: 4px; }
+  .log-line .t { color: #565b68; margin-right: 6px; }
+  .usage-bar { display: flex; height: 6px; border-radius: 4px; overflow: hidden; margin: 6px 0 8px 0; background: #1b1e27; }
+  .usage-bar .seg-in { background: #5eb0f0; }
+  .usage-bar .seg-out { background: #4ade80; }
+  .usage-bar .seg-cache-read { background: #8a6ef0; }
+  .usage-bar .seg-cache-write { background: #c084fc; }
+  .usage-legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 11px; color: #8a8f9c; margin-bottom: 4px; }
+  .usage-legend .dot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  .usage-total { font-size: 12px; color: #b8bcc8; margin-bottom: 4px; }
+  .usage-total b { color: #e6e8ee; }
+  .actions { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+  .actions a.pr-link { font-size: 12px; padding: 7px 13px; border-radius: 6px; background: #1a3a2a; color: #4ade80; text-decoration: none; border: 1px solid #245c3f; }
+  .comment-box { margin-top: 12px; font-size: 13px; white-space: pre-wrap; background: #0b0d12; border: 1px solid #1b1e27; border-radius: 8px; padding: 10px 12px; }
+  .meta-row { font-size: 11.5px; color: #8a8f9c; margin-top: 10px; }
+
+  .footer-note { margin-top: 26px; font-size: 12px; color: #565b68; text-align: center; }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="brand">
+    <div class="mark">AI</div>
+    <div class="name">AI Development Factory</div>
+    <div class="env">Live Status</div>
+    <span id="dev-badge"></span>
+  </div>
+  <div class="subtitle">Every ask, from GitHub Issue to resolved requirements. Real actions, not simulated.</div>
+</div>
+
+<div class="body">
+
+  <div class="stats">
+    <div class="stat running"><div class="num" id="stat-running">0</div><div class="label">running now</div></div>
+    <div class="stat completed"><div class="num" id="stat-completed-today">0</div><div class="label">completed today</div></div>
+    <div class="stat needs"><div class="num" id="stat-needs-info">0</div><div class="label">needs info</div></div>
+    <div class="stat"><div class="num" id="stat-total-month">0</div><div class="label">total this month</div></div>
+  </div>
+
+  <div class="section-title">Active and recent requests</div>
+
+  <div id="jobs"><div class="empty">No requests tracked yet.</div></div>
+
+</div>
+
+<script>
+// Statuses that represent a job no longer in flight (used both for the
+// "completed today" stat and generally). Deliberately not "success only" --
+// refused/failed/delivery-failed are still *finished*, just not happily so.
+const TERMINAL_STATUSES = new Set([
+  "ready-to-implement", "refused", "done", "failed",
+  "delivered", "delivery-failed",
+]);
+// Statuses that mean a job is actively being worked (drives "running now").
+const RUNNING_STATUSES = new Set(["running", "dispatched-to-developer-agent"]);
+
+const expandedJobIds = new Set();
+
+async function poll() {
+  let data;
+  try {
+    const resp = await fetch("/status");
+    data = await resp.json();
+  } catch (e) {
+    return; // transient fetch failure -- next poll will retry
+  }
+
+  const devBadge = document.getElementById("dev-badge");
+  devBadge.textContent = data.dev_mode ? "DEV MODE" : "";
+  devBadge.className = data.dev_mode ? "dev-badge" : "";
+
+  renderStats(data.jobs);
+  renderJobs(data.jobs);
+}
+
+function renderStats(jobs) {
+  const now = Date.now() / 1000;
+  const oneDaySecs = 24 * 60 * 60;
+  const nowDate = new Date();
+
+  const running = jobs.filter(j => RUNNING_STATUSES.has(j.status)).length;
+  const needsInfo = jobs.filter(j => j.status === "needs-info").length;
+  const completedToday = jobs.filter(j =>
+    TERMINAL_STATUSES.has(j.status) && (now - j.updated_at) <= oneDaySecs
+  ).length;
+  const totalThisMonth = jobs.filter(j => {
+    const d = new Date(j.created_at * 1000);
+    return d.getFullYear() === nowDate.getFullYear() && d.getMonth() === nowDate.getMonth();
+  }).length;
+
+  document.getElementById("stat-running").textContent = running.toLocaleString();
+  document.getElementById("stat-completed-today").textContent = completedToday.toLocaleString();
+  document.getElementById("stat-needs-info").textContent = needsInfo.toLocaleString();
+  document.getElementById("stat-total-month").textContent = totalThisMonth.toLocaleString();
+}
+
+function renderJobs(jobs) {
+  const container = document.getElementById("jobs");
+  if (!jobs.length) {
+    container.innerHTML = '<div class="empty">No requests tracked yet.</div>';
+    return;
+  }
+  container.innerHTML = jobs.map(renderJob).join("");
+}
+
+function renderJob(job) {
+  const isAgentRun = job.kind === "agent-run";
+  const runType = isAgentRun ? job.run_type : "intake";
+  const modelBadge = isAgentRun && job.model
+    ? `<span class="model-badge">${escapeHtml(job.model)}</span>`
+    : "";
+
+  const title = isAgentRun
+    ? escapeHtml(job.title)
+    : `#${job.issue_number} — ${escapeHtml(job.title)}`;
+
+  const sub = isAgentRun
+    ? `started ${relativeTime(job.created_at)}`
+    : `job ${job.id.slice(0, 8)} · created ${relativeTime(job.created_at)}`;
+
+  const wasOpen = expandedJobIds.has(job.id);
+
+  return `
+    <details class="job" data-job-id="${escapeHtml(job.id)}" ${wasOpen ? "open" : ""}>
+      <summary class="job-row">
+        <div class="job-left">
+          <span class="run-type">${escapeHtml(runType)}</span>
+          ${modelBadge}
+          <div>
+            <div class="job-title">${title}</div>
+            <div class="job-sub">${sub}</div>
+          </div>
+        </div>
+        <div class="job-right">
+          <span class="status ${escapeHtml(job.status)}">${escapeHtml(job.status)}</span>
+          <span class="chevron">&#9656;</span>
+        </div>
+      </summary>
+      <div class="job-detail">
+        ${renderJobDetail(job, isAgentRun)}
+      </div>
+    </details>
+  `;
+}
+
+function renderJobDetail(job, isAgentRun) {
+  const log = renderLog(job.log);
+  const usage = isAgentRun ? renderUsage(job.usage) : "";
+  const prompt = isAgentRun && job.prompt
+    ? `<div><div class="panel-label">Prompt (${job.prompt.length.toLocaleString()} chars)</div><div class="prompt-box">${escapeHtml(job.prompt)}</div></div>`
+    : "";
+  const request = !isAgentRun && job.request && Object.keys(job.request).length
+    ? `<div><div class="panel-label">Resolved request</div><div class="request-box">${escapeHtml(JSON.stringify(job.request, null, 2))}</div></div>`
+    : "";
+  const leftPanel = prompt || request;
+
+  const comment = !isAgentRun && job.comment_posted
+    ? `<div class="comment-box">${escapeHtml(job.comment_posted)}</div>`
+    : "";
+  const prLink = isAgentRun && job.pr_url
+    ? `<div class="actions"><a class="pr-link" href="${escapeHtml(job.pr_url)}" target="_blank" rel="noopener">View PR</a></div>`
+    : "";
+
+  return `
+    ${usage}
+    <div class="detail-grid">
+      <div>${leftPanel}</div>
+      <div><div class="panel-label">Live log</div><div class="log-box">${log || '<span class="empty">No log entries yet.</span>'}</div></div>
+    </div>
+    ${comment}
+    ${prLink}
+    <div class="meta-row">job ${escapeHtml(job.id.slice(0, 8))} · last updated ${relativeTime(job.updated_at)}</div>
+  `;
+}
+
+function renderLog(log) {
+  if (!log || !log.length) return "";
+  return log.map(l =>
+    `<div class="log-line"><span class="t">${new Date(l.t * 1000).toLocaleTimeString()}</span>${escapeHtml(l.message)}</div>`
+  ).join("");
+}
+
+function renderUsage(usage) {
+  if (!usage) return "";
+  const inTok = usage.inputTokens || 0;
+  const outTok = usage.outputTokens || 0;
+  const cacheRead = usage.cacheReadInputTokens || 0;
+  const cacheWrite = usage.cacheCreationInputTokens || 0;
+  const total = inTok + outTok + cacheRead + cacheWrite;
+  if (!total) return "";
+  const pct = n => (n / total) * 100;
+  return `
+    <div class="usage-total"><b>${total.toLocaleString()}</b> tokens total</div>
+    <div class="usage-bar">
+      <div class="seg-in" style="width:${pct(inTok)}%"></div>
+      <div class="seg-out" style="width:${pct(outTok)}%"></div>
+      <div class="seg-cache-read" style="width:${pct(cacheRead)}%"></div>
+      <div class="seg-cache-write" style="width:${pct(cacheWrite)}%"></div>
+    </div>
+    <div class="usage-legend">
+      <span><i class="dot" style="background:#5eb0f0"></i>${inTok.toLocaleString()} in</span>
+      <span><i class="dot" style="background:#4ade80"></i>${outTok.toLocaleString()} out</span>
+      <span><i class="dot" style="background:#8a6ef0"></i>${cacheRead.toLocaleString()} cache-read</span>
+      <span><i class="dot" style="background:#c084fc"></i>${cacheWrite.toLocaleString()} cache-write</span>
+    </div>
+  `;
+}
+
+function relativeTime(epochSecs) {
+  if (!epochSecs) return "unknown time";
+  const diffSecs = Math.max(0, Date.now() / 1000 - epochSecs);
+  if (diffSecs < 60) return "just now";
+  if (diffSecs < 3600) return `${Math.floor(diffSecs / 60)} min ago`;
+  if (diffSecs < 86400) return `${Math.floor(diffSecs / 3600)} hr ago`;
+  return new Date(epochSecs * 1000).toLocaleString();
+}
+
+function escapeHtml(s) {
+  return (s == null ? "" : String(s)).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+
+// Track which job rows the user has expanded so a 1.5s re-render (which
+// replaces the whole #jobs subtree) doesn't collapse them back closed.
+document.getElementById("jobs").addEventListener("toggle", (e) => {
+  const details = e.target.closest("details.job");
+  if (!details) return;
+  const id = details.dataset.jobId;
+  if (details.open) expandedJobIds.add(id);
+  else expandedJobIds.delete(id);
+}, true);
+
+poll();
+setInterval(poll, 1500);
+</script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "bot-team-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "bot-team-prod-rg-pad-generic-prod",
+  "resourceGroup": "rg-pad-generic-prod",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "b8e6a398-8a21-45ae-9737-bb7754600385"
+}

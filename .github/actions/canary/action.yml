@@ -1,0 +1,80 @@
+name: canary
+description: >-
+  Canary releases for a Container App (plan B4): keeps an app in single
+  revision mode, or pins traffic to the serving revision before a deploy
+  and then shifts it to the new one in steps, gated on the new revision's
+  restarts and 5xx rate, rolling back on a breach. Used by
+  build-deploy-api-service.yml; the logic is in canary.sh, tested by
+  golden-paths/build-deploy/deploy-core.tests.ps1.
+
+# Called from workflows that app repos call, so it's referenced by full
+# name (PikeElectric/pike-platform/.github/actions/canary@<ref>), never ./
+# (experiment 0002). The release pins <ref> to its own tag.
+#
+# Needs az signed in as the app's deploy identity, with the containerapp
+# extension installed. That identity is Contributor on the app's resource
+# group (app-platform-stack), which covers revisions, traffic and the
+# app's metrics: rolling back needs no person.
+
+inputs:
+  mode:
+    description: "`single`, `prepare` (before the deploy) or `rollout` (after it). See canary.sh."
+    required: true
+  app-name:
+    description: "The Container App."
+    required: true
+  resource-group:
+    description: "Its resource group."
+    required: true
+  stable:
+    description: "rollout: the revision `prepare` pinned (its `stable` output)."
+    required: false
+    default: ""
+  steps:
+    description: "rollout: traffic percentages for the canary, rising, ending at 100."
+    required: false
+    default: "10,50,100"
+  bake-minutes:
+    description: "rollout: minutes at each step before the health check."
+    required: false
+    default: "5"
+  max-error-percent:
+    description: "rollout: highest share of the canary's requests that may be 5xx."
+    required: false
+    default: "5"
+  max-restarts:
+    description: "rollout: most container restarts the canary may have at a step."
+    required: false
+    default: "0"
+  min-requests:
+    description: "rollout: requests the canary needs at a step before its error rate is judged."
+    required: false
+    default: "20"
+  smoke-test-command:
+    description: "rollout: a command run against the canary's label URL (CANARY_URL) before any traffic moves. Empty skips it."
+    required: false
+    default: ""
+
+outputs:
+  stable:
+    description: "prepare: the revision serving all traffic before the deploy; empty for a new app."
+    value: ${{ steps.run.outputs.stable }}
+
+runs:
+  using: composite
+  steps:
+    - name: Canary (${{ inputs.mode }})
+      id: run
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+        APP: ${{ inputs.app-name }}
+        RG: ${{ inputs.resource-group }}
+        STABLE: ${{ inputs.stable }}
+        STEPS: ${{ inputs.steps }}
+        BAKE_MINUTES: ${{ inputs.bake-minutes }}
+        MAX_ERROR_PERCENT: ${{ inputs.max-error-percent }}
+        MAX_RESTARTS: ${{ inputs.max-restarts }}
+        MIN_REQUESTS: ${{ inputs.min-requests }}
+        SMOKE_TEST_COMMAND: ${{ inputs.smoke-test-command }}
+      run: bash "$GITHUB_ACTION_PATH/canary.sh"

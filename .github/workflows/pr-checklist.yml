@@ -1,0 +1,37 @@
+name: pr-checklist
+
+# Enforces AGENTS.md §4 / BACKLOG.md S3.4: a PR that changes behavior
+# without the matching test is incomplete. Runs on every PR regardless
+# of what paths changed — unlike iac-ci.yml, which only triggers on
+# modules/, policies/ and deployment units, this needs to catch golden-path and
+# workflow-template PRs too.
+#
+# NOTE: like S3.1's PSRule job, this can't currently be a required
+# status check — this personal free-tier repo can't set branch
+# protection (needs GitHub Pro or a public repo). It runs and reports
+# a real pass/fail; enforcing it at merge time needs to happen once
+# work moves to PikeElectric (GitHub Enterprise).
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+jobs:
+  checklist:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check for unchecked required boxes
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          echo "$PR_BODY" > /tmp/pr_body.md
+          # Isolate the "Required checks for this PR" section only —
+          # unchecked boxes elsewhere (e.g. a still-open "Reviewer"
+          # item) aren't this job's concern.
+          awk '/^## Required checks for this PR/{flag=1; next} /^## /{flag=0} flag' /tmp/pr_body.md > /tmp/required_section.md
+          if grep -qE '^- \[ \]' /tmp/required_section.md; then
+            echo "::error::Unchecked items remain under 'Required checks for this PR'. Either complete them or delete the lines that don't apply to this change (see AGENTS.md §4, docs/pull_request_template.md)."
+            grep -E '^- \[ \]' /tmp/required_section.md
+            exit 1
+          fi
+          echo "No unchecked required items — all applicable tests are declared done."

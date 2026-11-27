@@ -1,0 +1,14 @@
+{
+  "name": "pike-api-service-dev",
+  "build": {
+    "dockerfile": "../Dockerfile",
+    "target": "build"
+  },
+  "remoteUser": "root",
+  "customizations": {
+    "vscode": {
+      "extensions": ["dbaeumer.vscode-eslint"]
+    }
+  },
+  "forwardPorts": [8080]
+}

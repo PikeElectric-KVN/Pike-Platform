@@ -1,0 +1,124 @@
+{
+  "$schema": "../jobs-request.schema.json",
+  "$comment": "MDM's job triggers (ADR-0013 Phase 1; Joel, 2026-11-16: MDM's units stay hand-written, so this file holds only the jobs section). Crons and timeouts are exactly pike-master-data's .github/workflows/deploy-dev.yml on 2026-11-16 (schedules approved 2026-11-02, CTE26-241; docs/job-schedule.md there), all UTC. The engine renders them into workloads/mdm/nonprod/rg-mdm-dev/jobs.json, which that unit's deploy applies. after records the two orderings docs/job-schedule.md states (change-publisher after HCM, the export after both full re-reads); the nightly chain is Airflow's (orchestrator airflow, docs/runbooks/airflow.md step 10; the export has no cron of its own and runs after both full re-reads), and change-publisher still runs by clock offset until the 15-minute chain moves (ADR-0013 Phase 4). concur-list-bulk-probe runs as concur-project-task-sync's identity (pike-platform#467). concur-delegate-probe runs as concur-dead-letter-resubmit's identity (pike-master-data#342; manual, disarmed until a by-hand run is approved). b2-canary is pike-platform's own event canary (ci/b2-canary); its KEDA rules stay in its config-file.",
+  "units": {
+    "dev": "workloads/mdm/nonprod/rg-mdm-dev"
+  },
+  "jobs": [
+    {
+      "name": "db-migrate",
+      "trigger": "schedule",
+      "cron": "30 1 * * *",
+      "timeoutSeconds": 900
+    },
+    {
+      "name": "transaction-log-archive",
+      "trigger": "schedule",
+      "cron": "30 0 * * *",
+      "timeoutSeconds": 3600
+    },
+    {
+      "name": "hcm-extractor",
+      "trigger": "schedule",
+      "cron": "*/15 * * * *",
+      "timeoutSeconds": 3600
+    },
+    {
+      "name": "change-publisher",
+      "trigger": "schedule",
+      "cron": "5,20,35,50 * * * *",
+      "timeoutSeconds": 840,
+      "after": [
+        "hcm-extractor"
+      ]
+    },
+    {
+      "name": "ppm-extractor",
+      "trigger": "schedule",
+      "cron": "10,25,40,55 * * * *",
+      "timeoutSeconds": 7200
+    },
+    {
+      "name": "concur-synthetic-monitor",
+      "trigger": "schedule",
+      "cron": "13,28,43,58 * * * *",
+      "timeoutSeconds": 600
+    },
+    {
+      "name": "concur-project-task-sync",
+      "trigger": "schedule",
+      "cron": "20 * * * *",
+      "timeoutSeconds": 3600
+    },
+    {
+      "name": "ppm-extractor-reconcile-tasks",
+      "trigger": "schedule",
+      "cron": "0 2 * * *",
+      "timeoutSeconds": 7200
+    },
+    {
+      "name": "hcm-extractor-full-reread",
+      "trigger": "schedule",
+      "cron": "7 2 * * *",
+      "timeoutSeconds": 7200,
+      "orchestrator": "airflow"
+    },
+    {
+      "name": "ppm-extractor-full-reread",
+      "trigger": "schedule",
+      "cron": "2 3 * * *",
+      "timeoutSeconds": 7200,
+      "orchestrator": "airflow"
+    },
+    {
+      "name": "full-export-job",
+      "trigger": "manual",
+      "timeoutSeconds": 3600,
+      "after": [
+        "hcm-extractor-full-reread",
+        "ppm-extractor-full-reread"
+      ],
+      "orchestrator": "airflow"
+    },
+    {
+      "name": "concur-leaver-deactivation",
+      "trigger": "schedule",
+      "cron": "0 5 * * *",
+      "timeoutSeconds": 3600
+    },
+    {
+      "name": "concur-starter-activation",
+      "trigger": "schedule",
+      "cron": "30 5 * * *",
+      "timeoutSeconds": 3600
+    },
+    {
+      "name": "concur-reconcile",
+      "trigger": "schedule",
+      "cron": "0 6 * * *",
+      "timeoutSeconds": 10800
+    },
+    {
+      "name": "concur-dead-letter-resubmit",
+      "trigger": "manual",
+      "timeoutSeconds": 3600
+    },
+    {
+      "name": "concur-list-bulk-probe",
+      "component": "concur-project-task-sync",
+      "trigger": "manual",
+      "timeoutSeconds": 3600
+    },
+    {
+      "name": "concur-delegate-probe",
+      "component": "concur-dead-letter-resubmit",
+      "trigger": "manual",
+      "timeoutSeconds": 1800
+    },
+    {
+      "name": "b2-canary",
+      "trigger": "event",
+      "timeoutSeconds": 300
+    }
+  ]
+}

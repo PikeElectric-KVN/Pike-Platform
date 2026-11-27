@@ -1,0 +1,101 @@
+name: b2-canary
+
+# Proves build-deploy's trigger-type Event (plan B2) end to end against a
+# real job in MDM dev (ci/b2-canary/README.md; Joel, 2026-11-13): deploys
+# ci/b2-canary/app with build-deploy-container-apps-job.yml at the release
+# under test, then ci/b2-canary/check.sh sends messages to the job's own
+# b2-canary queue and checks one execution per message, then none.
+#
+# The `uses:` ref below is the release being proven, never @main or @v2:
+# bump it in the PR that follows each build-deploy release, and that PR's
+# merge runs this. A green run on @vX.Y.Z is B2's canary for promote.sh.
+#
+# Identity: id-deploy-b2-canary-dev (rg-mdm-dev's unit), which trusts the
+# b2-canary GitHub environment only. That environment runs from main only.
+# Its variables: B2_CANARY_AZURE_CLIENT_ID, B2_CANARY_AZURE_DEPLOY_IDENTITY_ID
+# and B2_CANARY_AZURE_KEY_VAULT_NAME (README, "One-time setup"). Prefixed so
+# a missing one can't fall back to the repo's own AZURE_CLIENT_ID.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'ci/b2-canary/**'
+      - '.github/workflows/b2-canary.yml'
+  schedule:
+    # Mondays 14:10 UTC: catches a platform or Azure change between releases.
+    - cron: '10 14 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: b2-canary
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Refuse anything but main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::b2-canary only runs from main (got ${{ github.ref }})"
+          exit 1
+
+  deploy:
+    needs: guard
+    # What build-deploy-container-apps-job.yml declares for its jobs.
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      attestations: write
+      security-events: write
+    uses: PikeElectric/pike-platform/.github/workflows/build-deploy-container-apps-job.yml@v2.6.0
+    with:
+      dockerfile-path: ci/b2-canary/app/Dockerfile
+      context-path: ci/b2-canary/app
+      app-name: b2-canary
+      config-file: ci/b2-canary/dev.yaml
+      platform-bindings: true
+      trigger-type: Event
+      replica-timeout: 300
+      environment: b2-canary
+      vars-prefix: B2_CANARY_
+      cost-center: CC-MDM
+      owner: pike-master-data-team
+      acr-login-server: crmdmnonprodeastus2001.azurecr.io
+      container-apps-environment-name: cae-mdm-dev-eastus2-001
+      resource-group: rg-mdm-dev
+      subscription-id: ad482d17-e1b7-496f-9d97-f56b905c6530
+
+  check:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: b2-canary
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Azure login (OIDC, the canary's identity)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.B2_CANARY_AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ad482d17-e1b7-496f-9d97-f56b905c6530
+
+      - name: Messages in, one execution each, back to zero
+        run: |
+          bash ci/b2-canary/check.sh \
+            --subscription ad482d17-e1b7-496f-9d97-f56b905c6530 \
+            --resource-group rg-mdm-dev \
+            --job b2-canary \
+            --namespace sb-mdm-dev-eastus2-001 \
+            --queue b2-canary \
+            --run-id "${{ github.run_id }}-${{ github.run_attempt }}"

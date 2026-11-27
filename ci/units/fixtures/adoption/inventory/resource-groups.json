@@ -1,0 +1,7 @@
+[
+  {"id": "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/MC_rg-demo-aks_aks-demo_eastus2", "location": "eastus2", "managedBy": "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/rg-demo-aks/providers/Microsoft.ContainerService/managedClusters/aks-demo", "name": "MC_rg-demo-aks_aks-demo_eastus2", "subscriptionId": "11111111-1111-1111-1111-111111111111", "tags": {"aks-managed-cluster-name": "aks-demo"}},
+  {"id": "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/RG-Demo-App", "location": "eastus2", "managedBy": null, "name": "RG-Demo-App", "subscriptionId": "11111111-1111-1111-1111-111111111111", "tags": {"Environment": "dev", "application": "demo", "note": "it's ${not-interpolated} C:\\path"}},
+  {"id": "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/rg-demo-aks", "location": "eastus2", "managedBy": null, "name": "rg-demo-aks", "subscriptionId": "11111111-1111-1111-1111-111111111111", "tags": {}},
+  {"id": "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/rg-demo-west", "location": "westus2", "managedBy": null, "name": "rg-demo-west", "subscriptionId": "11111111-1111-1111-1111-111111111111", "tags": {}},
+  {"id": "/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/rg-demo-prod", "location": "eastus2", "managedBy": null, "name": "rg-demo-prod", "subscriptionId": "22222222-2222-2222-2222-222222222222", "tags": {}}
+]

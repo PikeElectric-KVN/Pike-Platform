@@ -1,0 +1,22 @@
+{
+  "$schema": "../request.schema.json",
+  "workload": "expense-writeback",
+  "applicationName": "Concur Oracle Expense Writeback",
+  "owner": "pike-master-data-team",
+  "costCenter": "CC-MDM",
+  "environments": [
+    "dev"
+  ],
+  "githubRepo": "pike-concur-oracle-expense",
+  "secretsOfficers": [
+    {
+      "name": "MDM Non-Prod Secrets Officers",
+      "objectId": "e7189404-1087-49ce-8cc2-c263a2880848"
+    }
+  ],
+  "githubRepoId": "1463288573",
+  "database": {
+    "engine": "postgresql-flexible-server",
+    "profile": "dev-general-purpose"
+  }
+}

@@ -1,0 +1,16 @@
+[
+  {
+    "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dns-privatelink/providers/Microsoft.Network/privateDnsZones/privatelink.postgres.database.azure.com/A/aaaaaaaaaaaa",
+    "owner": "/subscriptions/1/x/flexibleServers/psql-a",
+    "ips": [
+      "10.240.56.133"
+    ]
+  },
+  {
+    "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dns-privatelink/providers/Microsoft.Network/privateDnsZones/privatelink.postgres.database.azure.com/A/bbbbbbbbbbbb",
+    "owner": "/subscriptions/1/x/flexibleServers/psql-b",
+    "ips": [
+      "10.240.56.133"
+    ]
+  }
+]

@@ -1,0 +1,46 @@
+{
+  "$schema": "./domain.schema.json",
+  "domain": "mdm",
+  "githubOrg": "PikeElectric",
+  "githubOrgId": "2332488",
+  "onboarding": {
+    "deployPrincipalId": "ad0f642c-9314-4de3-a409-c43085552016",
+    "planPrincipalId": "90656269-0397-4a88-96a2-84d8db15fe8c",
+    "grantorRoleGuid": "1511c028-8911-562d-b6cd-cf3249619afe",
+    "whatIfOperatorRoleGuid": "bd618c3b-cec0-59dc-949d-0f4f5eb32452",
+    "networkJoinerRoleGuid": "c633f96c-2bfc-5e9d-b624-624da7fa3026"
+  },
+  "bands": {
+    "nonprod": {
+      "subscriptionId": "ad482d17-e1b7-496f-9d97-f56b905c6530",
+      "virtualNetworks": [
+        { "name": "vnet-mdm-dev-eastus2-001", "resourceGroupName": "rg-mdm-shared" }
+      ]
+    }
+  },
+  "tiers": {
+    "dev": {
+      "stage": "nonprod",
+      "subscriptionId": "ad482d17-e1b7-496f-9d97-f56b905c6530",
+      "dependsOn": ["mdm-nonprod-subscription", "mdm-nonprod-rg-mdm-shared", "mdm-nonprod-rg-mdm-dev"],
+      "logAnalyticsWorkspaceId": "/subscriptions/ad482d17-e1b7-496f-9d97-f56b905c6530/resourceGroups/rg-mdm-dev/providers/Microsoft.OperationalInsights/workspaces/log-mdm-dev-eastus2-001",
+      "sharedAcrName": "crmdmnonprodeastus2001",
+      "sharedAcrResourceGroupName": "rg-mdm-shared",
+      "containerAppsEnvironmentName": "cae-mdm-dev-eastus2-001",
+      "containerAppsEnvironmentResourceGroupName": "rg-mdm-dev",
+      "onboarding": {
+        "resourceGroupLocation": "eastus2",
+        "sharedGrantsBy": "mdm-nonprod-rg-mdm-dev"
+      },
+      "postgres": {
+        "delegatedSubnetId": "/subscriptions/ad482d17-e1b7-496f-9d97-f56b905c6530/resourceGroups/rg-mdm-shared/providers/Microsoft.Network/virtualNetworks/vnet-mdm-dev-eastus2-001/subnets/snet-postgres-dev",
+        "privateDnsZoneId": "/subscriptions/dd3b0df5-64b5-4957-91d9-460799751de0/resourceGroups/rg-dns-privatelink/providers/Microsoft.Network/privateDnsZones/privatelink.postgres.database.azure.com",
+        "availabilityZone": 1
+      },
+      "serviceBus": {
+        "namespaceName": "sb-mdm-dev-eastus2-001",
+        "resourceGroupName": "rg-mdm-dev"
+      }
+    }
+  }
+}

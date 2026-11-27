@@ -1,0 +1,854 @@
+name: iac-ci
+
+# Runs on every PR (GAPS.md #49 — see the `changes` job below for why the
+# trigger itself can't stay path-filtered), but lint/security-scan/what-if/
+# policy-check/policy-fixtures only actually DO anything on a PR touching
+# modules/, policies/ or a deployment unit (ADR-0007). lint, security-scan
+# and what-if all run in parallel off of `changes` alone (decided
+# 2026-10-01, trading "lint fails fast and cheap before we spend time on a
+# what-if call" for less wall-clock latency — lint no longer qualifies as
+# cheap-but-slow now that it's parallelized, but it can still fail after
+# security-scan/what-if have already spent their own CI minutes; that's
+# the accepted cost). Policy check still comes after what-if specifically,
+# a real data dependency — it evaluates the actual planned change, not
+# just the source.
+#
+# No cost-estimate job: the Infracost placeholder that used to be here could
+# never work for this Bicep-only repo. See GAPS.md #11 for why, and for the
+# proposed replacement.
+
+on:
+  pull_request:
+    # labeled/unlabeled: a reviewer applying a `what-if:allow-<rule>` override
+    # label (ci/what-if-gate/README.md) has to re-run the gate to take effect.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+concurrency:
+  # One group per PR *commit*, queued rather than cancelled (found
+  # 2026-11-10, PRs #358-#392): a force-push in the stacked-PR merge flow
+  # makes GitHub deliver the same `pull_request` event twice, a second
+  # apart, for the same head SHA and merge commit. Every PR workflow runs
+  # twice; with the old per-PR group and cancel-in-progress, iac-ci's
+  # duplicate cancelled its twin and left required checks "cancelled" on
+  # the head SHA, stalling the merge. Keyed by SHA and queued, a duplicate
+  # (or a what-if override label) waits and then runs for real — it can't
+  # cancel the checks for its own commit. Runs for older commits still get
+  # cancelled, by the `supersede` job below (found 2026-10-01: a superseded
+  # run was still going 20+ minutes after a newer push).
+  group: iac-ci-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+  cancel-in-progress: false
+
+permissions:
+  id-token: write   # required for OIDC federated auth to Azure — no secrets stored
+  contents: read
+  pull-requests: read   # required by dorny/paths-filter@v4's `changes` job to list PR files
+  security-events: write   # required by github/codeql-action/upload-sarif@v4 to actually upload results
+  actions: read   # required by github/codeql-action/upload-sarif@v4's own internal workflow-run lookup (found 2026-09-24: fails with "Resource not accessible by integration" without it, the first time this job ever ran to completion on this repo)
+
+env:
+  AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+  AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+  AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID_DEV }}
+
+jobs:
+  # Cancels this PR's iac-ci runs for older head commits — the half of the
+  # old per-PR cancel-in-progress group that was worth keeping (see
+  # `concurrency:` above). Never cancels a run for this commit, so it can't
+  # cancel required checks that still matter. Not required and nothing
+  # needs it: if it fails, the only cost is CI minutes.
+  supersede:
+    name: iac-ci supersede older commits
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      actions: write   # gh run cancel
+    steps:
+      - name: Cancel runs for older commits on this PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          gh run list --repo "$GITHUB_REPOSITORY" --workflow iac-ci.yml \
+            --branch "$HEAD_REF" --event pull_request --limit 20 \
+            --json databaseId,headSha,status \
+            --jq ".[] | select(.headSha != \"$HEAD_SHA\" and .status != \"completed\") | .databaseId" |
+          while read -r id; do
+            echo "Cancelling superseded iac-ci run $id"
+            gh run cancel "$id" --repo "$GITHUB_REPOSITORY" || true
+          done
+
+  # GAPS.md #49: lint/security-scan need to be required status checks, but
+  # a required check tied to a path-filtered *trigger* never runs (and so
+  # never reports) on a PR outside that path — GitHub then blocks merge
+  # forever waiting on it. Fix: the workflow trigger runs unconditionally,
+  # and this job decides at runtime whether the real work applies. A job
+  # skipped via `if:` still reports a real (passing) status, unlike a job
+  # that never triggered at all — that's what makes this safe to require.
+  changes:
+    # Named per workflow so main's required checks can tell the four
+    # paths-filter jobs apart (.github/rulesets/main-checks.json).
+    name: iac-ci changes
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    outputs:
+      relevant: ${{ steps.filter.outputs.relevant }}
+      what_if_gate: ${{ steps.filter.outputs.what_if_gate }}
+      units_tooling: ${{ steps.filter.outputs.units_tooling }}
+      pipeline_identity: ${{ steps.filter.outputs.pipeline_identity }}
+      network_module: ${{ steps.filter.outputs.network_module }}
+      inventory: ${{ steps.filter.outputs.inventory }}
+      repo_settings: ${{ steps.filter.outputs.repo_settings }}
+      merge_policy: ${{ steps.filter.outputs.merge_policy }}
+      workflows: ${{ steps.filter.outputs.workflows }}
+      decommission: ${{ steps.filter.outputs.decommission }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          filters: |
+            relevant:
+              - 'modules/**'
+              # environments/ is gone (ADR-0007 Phase 2), but keep it here so a
+              # PR that recreates it still runs lint and trips the guard below.
+              - 'environments/**'
+              - 'policies/**'
+              - 'ci/what-if-gate/**'
+              - 'ci/units/**'
+              # Repo-wide config affected-units.sh acts on: bicepconfig.json
+              # previews every unit, ps-rule.yaml re-runs PSRule on every
+              # unit. Without them here, a PR changing only one of these
+              # skipped lint, PSRule and what-if entirely.
+              - 'bicepconfig.json'
+              - 'ps-rule.yaml'
+              # ADR-0007 unit roots
+              - 'landing-zone/**'
+              - 'subscription-vending/**'
+              - 'connectivity/**'
+              - 'workloads/**'
+              # ADR-0012: requests and domain topology generate workload units
+              - 'workload-requests/**'
+              - 'domains/**'
+              # G4: lint's creation-only guard judges every catalog edit.
+              - 'capabilities/**'
+              # The request engine (F2) behind generate-from-request.sh: lint's
+              # --check proves committed generated units still match.
+              - 'platform-mcp/pike_request_engine/**'
+              - 'platform-mcp/pyproject.toml'
+              - 'platform-mcp/uv.lock'
+            what_if_gate:
+              - 'ci/what-if-gate/**'
+            inventory:
+              - 'ci/inventory/**'
+            pipeline_identity:
+              - 'modules/iac-whatif-operator-role/**'
+              - 'modules/iac-ci-whatif-identity/**'
+              - 'modules/iac-deploy-network-joiner-role/**'
+              - 'modules/iac-deploy-deployment-records-role/**'
+              - 'modules/iac-deploy-blob-containers-role/**'
+              - 'modules/iac-deploy-environment-storage-role/**'
+              - 'modules/iac-deploy-log-destination-role/**'
+              - 'modules/iac-deploy-log-destination-grant/**'
+              - 'modules/iac-deploy-workloads-nonprod-rg-grant/**'
+              - 'modules/iac-deploy-workloads-prod-identity/**'
+              - 'modules/iac-deploy-workloads-prod-rg-grant/**'
+              - 'modules/iac-plan-read-grants/**'
+              - 'modules/iac-onboard-nonprod-*/**'
+              - 'domains/*.json'
+              - 'modules/pipeline-identity.tests.ps1'
+              - 'modules/entra-app-registration/**'
+              - 'modules/entra-security-group/**'
+              - 'modules/app-secret-monitor-identity/**'
+              - 'modules/iac-request-resolve-identity/**'
+              - '.github/workflows/check-expiring-app-secrets.yml'
+            network_module:
+              - 'modules/network/**'
+              - 'modules/domain-network/**'
+              - 'modules/domain-platform/**'
+              - 'modules/*/main.bicep'
+              - 'modules/environments.tests.ps1'
+              - 'workloads/shared-services/prod/rg-hub-network/fw-rcg-*'
+              - 'modules/private-dns-zone-vnet-link/**'
+              - 'modules/alerts-container-apps/**'
+              - 'modules/postgresql-flexible-server/**'
+              - 'modules/sql-database/**'
+              - 'golden-paths/database-request/**'
+              - 'modules/alerts-container-apps-job/**'
+              - 'modules/alerts-job-runs/**'
+              - 'workloads/field-services/*/rg-ofs-spl-*/**'
+              - 'modules/container-apps/**'
+              - 'modules/container-apps-env-diagnostics/**'
+              - 'workloads/field-services/prod/rg-fieldservices-prod/**'
+              - 'modules/app-platform-stack/**'
+              - 'modules/event-grid-system-topic/**'
+              - 'modules/alerts-service-bus/**'
+              - 'modules/communication-services/**'
+              - 'modules/app-platform-stack-batch/**'
+              - 'modules/app-database/**'
+              - 'modules/app-session-share/**'
+              - 'workloads/field-services/prod/rg-pdf-extractor-prod/**'
+              - 'modules/storage-account/**'
+              - 'modules/load-balancer/**'
+              - 'modules/app-storage/**'
+              - 'modules/service-bus/**'
+              - 'modules/key-vault-secret-reader/**'
+              - 'modules/app-insights/**'
+              - 'modules/integration-workbook/**'
+              - 'modules/jobs-workbook/**'
+              - 'modules/job-starter-role/**'
+              - 'modules/job-start-grants/**'
+              - 'modules/job-fail-drill/**'
+              - 'modules/run-job-identity/**'
+              - 'modules/alerts-integration/**'
+              - 'modules/alert-fire-test-identity/**'
+              - 'modules/platform-bindings/**'
+              - 'ci/alert-fire-test/**'
+              - '.github/workflows/alert-fire-test.yml'
+              - 'ci/b2-canary/**'
+              - '.github/workflows/b2-canary.yml'
+              - 'ci/telemetry-canary/**'
+              - '.github/workflows/telemetry-canary.yml'
+              - 'golden-paths/storage-request/**'
+              - 'workloads/mdm/nonprod/rg-mdm-dev/**'
+              - 'workloads/mdm/nonprod/rg-mdm-shared/**'
+              - 'workloads/field-services/nonprod/rg-ops-request-assistant-*/**'
+              - 'workloads/field-services/nonprod/ops-request-assistant-postgres.tests.ps1'
+              - 'workloads/field-services/nonprod/rg-fieldservices-*/**'
+              - 'workloads/field-services/nonprod/storage-ready.tests.ps1'
+              - 'workloads/platform/prod/rg-platform-logs/**'
+              - 'workloads/platform/prod/rg-platform-airflow-nonprod/**'
+              - 'modules/iac-deploy-log-destination-grant/instances/**'
+              - 'modules/iac-deploy-workloads-nonprod-rg-grant/instances/**'
+              - 'modules/iac-deploy-workloads-nonprod-rg-grant/zone-instances/**'
+            units_tooling:
+              - 'ci/units/**'
+              # landing-zone/exports.bicep and the band files it publishes
+              # (GAPS #130): landing-zone/landing-zone.tests.ps1 runs here.
+              - 'landing-zone/**'
+              - 'platform/*.json'
+              # generate-from-request.tests.ps1 reads the real topology and schema
+              - 'domains/**'
+              - 'workload-requests/request.schema.json'
+              # job-triggers.tests.ps1 reads every committed jobs.json (ADR-0013).
+              - 'workload-requests/jobs-request.schema.json'
+              - 'workload-requests/*/jobs.json'
+              - 'workloads/**/jobs.json'
+              # generate-from-request.sh wraps the request engine.
+              - 'platform-mcp/pike_request_engine/**'
+              - 'platform-mcp/pyproject.toml'
+              - 'platform-mcp/uv.lock'
+              - '.github/workflows/deploy-units.yml'
+              - '.github/workflows/deploy-prod.yml'
+              # run-job.tests.ps1 pins the run-job workflow (ADR-0013).
+              - '.github/workflows/run-job.yml'
+              # request-from-dispatch.tests.ps1 pins the requests App workflow (G8).
+              - '.github/workflows/workload-request-pr.yml'
+              # provider-preflight.tests.ps1 pins the what-if job's wiring.
+              - '.github/workflows/iac-ci.yml'
+              - 'ai-dev-factory/orchestrator/bicep-impact.sh'
+              # units.tests.ps1 checks every ci/ script's EXIT trap fails
+              # closed; #392 changed one outside ci/units/ and skipped it.
+              - 'ci/**/*.sh'
+            # main's rulesets: a required check renamed or dropped from a
+            # workflow would block every PR, so workflow edits run it too.
+            merge_policy:
+              - 'ci/merge-policy/**'
+              # Request PRs (G2) are judged by the request engine; the suite
+              # runs it against the real topology, schema and capabilities.
+              - 'ci/units/generate-from-request.sh'
+              - 'ci/units/fixtures/requests/**'
+              - 'platform-mcp/pike_request_engine/**'
+              - 'platform-mcp/pyproject.toml'
+              - 'platform-mcp/uv.lock'
+              - 'domains/**'
+              - 'capabilities/**'
+              - 'workload-requests/request.schema.json'
+            repo_settings:
+              - '.github/rulesets/**'
+              - '.github/workflows/**'
+              - 'ci/github/**'
+              - '.github/CODEOWNERS'
+            workflows:
+              - '.github/**'
+            decommission:
+              - 'golden-paths/decommission/**'
+              - '.github/workflows/decommission.yml'
+
+  lint:
+    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.relevant == 'true'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # affected-units.sh diffs against the PR's merge base
+      - name: Cache Bicep module registry
+        # Found 2026-10-01: even after parallelizing the build loops below
+        # and switching to the standalone bicep CLI, this job still took
+        # ~9 minutes on a real GitHub-hosted runner (vs. ~30s measured
+        # locally) — because a fresh runner's module cache (~/.bicep) is
+        # always empty, so every br/public:avm/... reference across ~400
+        # files gets re-downloaded from the network on every single run,
+        # forever, regardless of parallelism. Caching this directory means
+        # only a genuinely new/changed module version ever needs a fetch.
+        uses: actions/cache@v6
+        with:
+          path: ~/.bicep
+          key: bicep-modules-${{ hashFiles('**/*.bicep') }}
+          restore-keys: |
+            bicep-modules-
+      - name: No legacy environments/ folder (ADR-0007 Phase 2)
+        run: |
+          # Param files live in deployment units now. Anything under
+          # environments/ would skip the what-if gate and deploy tooling,
+          # which only know about units.
+          if [ -d environments ]; then
+            echo "::error::environments/ is retired. Put param files in a deployment unit instead: workloads/<domain>/<nonprod|prod>/<resource-group>/ with unit.json + main.bicepparam (ci/units/README.md)."
+            exit 1
+          fi
+      - name: Validate deployment units (ADR-0007)
+        run: bash ci/units/validate-units.sh
+      - uses: astral-sh/setup-uv@v10.3.3   # generate-from-request.sh runs the request engine
+      - name: Generated units match their workload requests (ADR-0012)
+        # Every workload-requests/<domain>/<workload>.json must have its
+        # generated units committed, unedited, and every generated unit must
+        # still have a request. Offline: IDs are already in the request.
+        run: bash ci/units/generate-from-request.sh --check
+      - name: No creation-only setting changes on what exists (G4)
+        # The creation-only guard: a catalog, domain-file or request change
+        # that would move something already built across a setting Azure
+        # fixes at creation (capabilities/<name>/catalog.json creationOnly)
+        # is refused here, not applied by deploy-units. Offline.
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: bash ci/units/generate-from-request.sh --guard --base "$(git merge-base "origin/$BASE_REF" HEAD)"
+      - name: Resolve standalone Bicep CLI
+        # `az bicep build`/`build-params` (the Python CLI wrapper) costs
+        # ~2s of pure process-startup overhead per invocation — measured
+        # 2026-10-01 against PR #130/#131, where ~400 sequential calls (71
+        # module files + 330 units' main.bicepparam) accounted for this
+        # job's entire ~12-minute runtime. The standalone `bicep` binary
+        # starts in <0.6s; combined with running independent files in
+        # parallel below, this cuts the job to well under a minute. Same
+        # resolution-with-retry logic as security-scan's own step below
+        # (PSRULE_AZURE_BICEP_PATH) — keep both in sync if either changes.
+        run: |
+          for attempt in 1 2 3; do
+            az bicep install
+            BICEP_PATH=$(command -v bicep || find "$HOME" -maxdepth 4 -iname "bicep" -type f 2>/dev/null | head -1)
+            if [ -n "$BICEP_PATH" ] && "$BICEP_PATH" --version >/dev/null 2>&1; then
+              echo "Resolved and verified standalone Bicep CLI at: $BICEP_PATH ($("$BICEP_PATH" --version))"
+              echo "BICEP_PATH=$BICEP_PATH" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            echo "Attempt $attempt: bicep not found or not runnable at '${BICEP_PATH:-<none>}', retrying..." >&2
+            sleep 5
+          done
+          echo "::error::Standalone Bicep CLI not found/runnable after 3 attempts (checked PATH and \$HOME up to 4 levels deep)." >&2
+          exit 1
+      - name: Restore Bicep modules (serial, with retries)
+        # Found 2026-11-06: parallel builds restoring the same AVM modules
+        # at once intermittently failed with BCP190 ("has not been
+        # restored"), on 4 PRs in two days. Restore once, serially, then
+        # build without restoring. ci/github/bicep-restore.sh has the detail.
+        run: |
+          find modules subscription-vending \( -name "main.bicep" -o -name "subscription-alias.bicep" \) -print0 \
+            | bash ci/github/bicep-restore.sh
+      - name: Bicep build (syntax + type check), parallel
+        env:
+          CONCURRENCY: ${{ vars.LINT_CONCURRENCY || '8' }}
+        run: |
+          find modules subscription-vending \( -name "main.bicep" -o -name "subscription-alias.bicep" \) -print0 \
+            | xargs -0 -P "$CONCURRENCY" -I {} "$BICEP_PATH" build --no-restore {}
+      - name: Bicep build-params (this PR's affected units' main.bicepparam against their templates), parallel
+        # Scoped to affected units (ADR-0007's own affected-units.sh — the
+        # same mechanism `what-if` below already uses), not all 330 units
+        # unconditionally. Found 2026-10-01: even with a fully warm
+        # ~/.bicep cache (confirmed via a real cache hit), building every
+        # unit's params on every PR still took ~7-8 minutes on its own —
+        # the cost was never the network, it was recompiling ~328 units
+        # that PR #130/#131 never touched. A unit only needs rebuilding
+        # here if the PR changed it directly, a module/template it
+        # depends on, or its own unit.json's dependsOn — exactly what
+        # affected-units.sh already computes for the what-if gate.
+        env:
+          CONCURRENCY: ${{ vars.LINT_CONCURRENCY || '8' }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          bash ci/units/affected-units.sh --base "origin/$BASE_REF" > affected-units.json
+          # Skips units compiling can't tell us anything new about (only
+          # ps-rule.yaml, or only the gate/unit tooling, touched them);
+          # see lint-targets.sh.
+          git diff --name-only "origin/$BASE_REF"...HEAD > changed-files.txt
+          bash ci/units/lint-targets.sh --affected affected-units.json --changed changed-files.txt > build-params.txt
+          echo "Building params for $(wc -l < build-params.txt) of $(jq '.units | length' affected-units.json) affected unit(s)."
+          xargs -r -P "$CONCURRENCY" -I {} "$BICEP_PATH" build-params {} --stdout < build-params.txt > /dev/null
+
+  security-scan:
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.relevant == 'true'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # affected-units.sh diffs against the PR's merge base
+      - name: Cache Bicep module registry
+        # Same cache as lint's own step, same key — shared across jobs and
+        # runs. PSRule.Rules.Azure compiles every .bicepparam internally
+        # (via PSRULE_AZURE_BICEP_PATH below), so it hits the same
+        # br/public:avm/... network fetches on a cold ~/.bicep; that
+        # compilation was this job's actual ~7-minute cost (measured
+        # 2026-10-01), not the PSRule module install itself (~13s).
+        uses: actions/cache@v6
+        with:
+          path: ~/.bicep
+          key: bicep-modules-${{ hashFiles('**/*.bicep') }}
+          restore-keys: |
+            bicep-modules-
+      - name: Install standalone Bicep CLI (required by PSRULE_AZURE_BICEP_PATH — az bicep alone isn't enough)
+        # Found 2026-09-24, the first time this job ever actually ran
+        # against a real Bicep change on this repo (every prior PR only
+        # touched docs/workflows, which GAPS.md #49's `changes` gate
+        # correctly skips): the hardcoded /home/runner/.azure/bin/bicep
+        # path no longer matches where `az bicep install` places the
+        # binary on the current runner image — PSRule failed with
+        # "Bicep CLI can not be found" against every single module.
+        # Resolve the real path dynamically instead of hardcoding one
+        # that can silently drift again on a future runner image
+        # update; fail loudly if it's genuinely missing rather than
+        # let PSRule's own confusing per-file error stand in for it.
+        run: |
+          # 2026-09-25: found a real intermittent flake on top of the path
+          # issue above — the resolved path existed and was exported
+          # correctly, but PSRule's own step still reported "Bicep CLI can
+          # not be found" on that exact path. `az bicep install` racing
+          # with its own completion (or a stale pre-existing binary
+          # already on PATH from the runner image) is the likely cause —
+          # verify the resolved binary actually runs, not just that a
+          # file exists at that path, and retry install if it doesn't.
+          for attempt in 1 2 3; do
+            az bicep install
+            BICEP_PATH=$(command -v bicep || find "$HOME" -maxdepth 4 -iname "bicep" -type f 2>/dev/null | head -1)
+            if [ -n "$BICEP_PATH" ] && "$BICEP_PATH" --version >/dev/null 2>&1; then
+              echo "Resolved and verified standalone Bicep CLI at: $BICEP_PATH ($("$BICEP_PATH" --version))"
+              echo "PSRULE_AZURE_BICEP_PATH=$BICEP_PATH" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            echo "Attempt $attempt: bicep not found or not runnable at '${BICEP_PATH:-<none>}', retrying..." >&2
+            sleep 5
+          done
+          echo "::error::Standalone Bicep CLI not found/runnable after 3 attempts (checked PATH and \$HOME up to 4 levels deep) — PSRule's PSRULE_AZURE_BICEP_PATH needs this." >&2
+          exit 1
+      - name: Install PSRule.Rules.Azure
+        shell: pwsh
+        run: Install-Module -Name PSRule.Rules.Azure -RequiredVersion 1.47.0 -Scope CurrentUser -Force -Repository PSGallery
+      - name: PSRule for Azure
+        shell: pwsh
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          # modules/: scoped to the *.tests.bicepparam fixtures only —
+          # pointing broadly at modules/ also picks up the raw main.bicep
+          # files as standalone targets, which always error (required
+          # params have no defaults) even though that's expected and
+          # harmless. See ps-rule.yaml for the documented waiver
+          # exclusions (docs/psrule-waivers.md has the reasons).
+          #
+          # Deployment units: every AFFECTED unit's real, deployable
+          # main.bicepparam (ci/units/affected-units.sh — the same
+          # mechanism `what-if` and lint's build-params step both already
+          # use), not all 330 units unconditionally. Found 2026-10-01:
+          # this step was the actual long pole in the whole workflow once
+          # lint got the same fix — scanning every enforced unit on every
+          # PR regardless of what it touched. Includes planned units (no
+          # subscription yet) when they're affected, same as before; the
+          # what-if gate still skips those for its own reasons.
+          #
+          # Adoption-mode units are REPORTED, not enforced (ADR-0007 §8),
+          # and that reporting moved OUT of this per-PR job entirely as of
+          # 2026-10-02 — see .github/workflows/psrule-estate-report.yml.
+          # It's the live estate's standing posture, which has nothing to
+          # do with any one PR's diff (same reasoning as drift-detect.yml,
+          # ADR-0010): scanning 326+ adoption units was this job's actual
+          # long pole once the enforced-unit scan got scoped, for a report
+          # that almost never changes between one PR and the next.
+          $files = Get-ChildItem -Path 'modules' -Recurse -Filter '*.tests.bicepparam' | Select-Object -ExpandProperty FullName
+          $units = bash ci/units/validate-units.sh --json | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw "validate-units failed" }
+          $affected = bash ci/units/affected-units.sh --base "origin/$env:BASE_REF" 2>$null | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw "affected-units failed" }
+          $affectedPaths = @($affected.units | ForEach-Object { $_.path })
+          $enforced = @($units | Where-Object { $_.mode -ne 'adoption' -and $affectedPaths -contains $_.path })
+          $files += @($enforced | ForEach-Object { (Resolve-Path $_.parameters).Path })
+          Import-Module PSRule.Rules.Azure
+
+          Assert-PSRule -Module PSRule.Rules.Azure -InputPath $files -Format File -OutputFormat Sarif -OutputPath psrule-results.sarif -Outcome All
+      - name: Upload SARIF
+        uses: github/codeql-action/upload-sarif@v4
+        if: always()
+        with:
+          sarif_file: psrule-results.sarif
+
+  what-if-gate-tests:
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.what_if_gate == 'true'
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Pester
+        shell: pwsh
+        run: Install-Module -Name Pester -RequiredVersion 6.2.0 -Scope CurrentUser -Force -Repository PSGallery
+      - name: Run what-if gate suite
+        shell: pwsh
+        run: Invoke-Pester ci/what-if-gate/what-if-gate.tests.ps1 -Output Detailed -CI
+
+  units-tests:
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.units_tooling == 'true'
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Pester
+        shell: pwsh
+        run: Install-Module -Name Pester -RequiredVersion 6.2.0 -Scope CurrentUser -Force -Repository PSGallery
+      - uses: astral-sh/setup-uv@v10.3.3   # generate-from-request.tests.ps1 runs the request engine
+      - name: Run deployment unit tooling suite
+        shell: pwsh
+        # scaffold-adoption's suite compiles what it generates (az bicep is on
+        # the runner image).
+        run: Invoke-Pester ci/units/units.tests.ps1, ci/units/deploy-plan.tests.ps1, ci/units/scaffold-adoption.tests.ps1, ci/units/deploy-units-workflow.tests.ps1, ci/units/deploy-prod-workflow.tests.ps1, ci/units/lint-targets.tests.ps1, ci/units/provider-preflight.tests.ps1, ci/units/generate-from-request.tests.ps1, ci/units/onboard-units.tests.ps1, ci/units/request-from-dispatch.tests.ps1, ci/units/job-triggers.tests.ps1, ci/units/run-job.tests.ps1, landing-zone/landing-zone.tests.ps1 -Output Detailed -CI
+
+  # actionlint (workflow errors, shellcheck on run: scripts) and zizmor
+  # (workflow security: injection, permissions, credentials), on any PR
+  # touching .github/ (issue #537). Settings and the baseline of known
+  # findings: .github/actionlint.yaml, .github/zizmor.yml. Read-only: no
+  # Azure, no secrets, no token left in the checkout.
+  workflow-lint:
+    name: workflow-lint
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.workflows == 'true'
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: actionlint
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          set -euo pipefail
+          dir="${RUNNER_TEMP}/actionlint"
+          archive="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          mkdir -p "${dir}"
+          curl -fsSL --retry 3 -o "${dir}/${archive}" "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/${archive}"
+          echo "${ACTIONLINT_SHA256}  ${dir}/${archive}" | sha256sum --check --strict
+          tar -xzf "${dir}/${archive}" -C "${dir}" actionlint
+          "${dir}/actionlint" -version
+          "${dir}/actionlint" -color
+      - uses: astral-sh/setup-uv@v10.3.3
+      - name: zizmor
+        if: ${{ !cancelled() }}
+        env:
+          ZIZMOR_VERSION: 1.32.0
+        run: uvx "zizmor@${ZIZMOR_VERSION}" --config .github/zizmor.yml --format github .
+
+  repo-settings-tests:
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.repo_settings == 'true'
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Pester
+        shell: pwsh
+        run: Install-Module -Name Pester -RequiredVersion 6.2.0 -Scope CurrentUser -Force -Repository PSGallery
+      - name: Run main ruleset suite
+        shell: pwsh
+        run: Invoke-Pester ci/github/rulesets.tests.ps1, ci/github/codeowners.tests.ps1, ci/github/action-runtimes.tests.ps1, ci/github/bicep-restore.tests.ps1, ci/github/iac-ci-triggers.tests.ps1 -Output Detailed -CI
+
+  decommission-tests:
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.decommission == 'true'
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Pester
+        shell: pwsh
+        run: Install-Module -Name Pester -RequiredVersion 6.2.0 -Scope CurrentUser -Force -Repository PSGallery
+      - name: Run the teardown suite (offline, az stubbed)
+        shell: pwsh
+        run: Invoke-Pester golden-paths/decommission/decommission.tests.ps1 -Output Detailed -CI
+
+  merge-policy-tests:
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.merge_policy == 'true'
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Pester
+        shell: pwsh
+        run: Install-Module -Name Pester -RequiredVersion 6.2.0 -Scope CurrentUser -Force -Repository PSGallery
+      - uses: astral-sh/setup-uv@v10.3.3   # request PRs are judged by the request engine (G2)
+      - name: Run ADR-0011 merge policy suite
+        shell: pwsh
+        run: Invoke-Pester ci/merge-policy/merge-policy.tests.ps1 -Output Detailed -CI
+
+  inventory-tests:
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.inventory == 'true'
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Pester
+        shell: pwsh
+        run: Install-Module -Name Pester -RequiredVersion 6.2.0 -Scope CurrentUser -Force -Repository PSGallery
+      - name: Run inventory snapshot suite
+        shell: pwsh
+        run: Invoke-Pester ci/inventory/snapshot.tests.ps1 -Output Detailed -CI
+
+  # ADR-0008 decision A: pins the plan identity to read-only (Reader + the
+  # What-If Operator role, no write-capable role ever). Static: compiles the
+  # modules and asserts on the ARM template, so it needs no Azure access.
+  pipeline-identity-tests:
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.pipeline_identity == 'true'
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Pester
+        shell: pwsh
+        run: Install-Module -Name Pester -RequiredVersion 6.2.0 -Scope CurrentUser -Force -Repository PSGallery
+      - name: Run pipeline identity suite
+        shell: pwsh
+        run: Invoke-Pester modules/pipeline-identity.tests.ps1, modules/entra-app-registration/entra-app-registration.tests.ps1, modules/entra-app-registration/set-claims-mapping.tests.ps1, modules/entra-security-group/entra-security-group.tests.ps1, modules/app-secret-monitor-identity/app-secret-monitor-identity.tests.ps1, modules/iac-request-resolve-identity/iac-request-resolve-identity.tests.ps1 -Output Detailed -CI
+
+  # Static module suites, no Azure access. modules/network passes every
+  # subnet setting through to the subnet (a setting it drops is removed from
+  # the live subnet on the next deploy; found 2026-10-30: it dropped
+  # delegation). modules/alerts-container-apps' log alerts deploy against a
+  # workspace that has no Container Apps logs yet. modules/container-apps'
+  # shared-key log destination needs local auth on the workspace (found
+  # 2026-10-31: rg-mdm-dev's workspace rejected every console log).
+  network-module-tests:
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.network_module == 'true'
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Pester
+        shell: pwsh
+        run: Install-Module -Name Pester -RequiredVersion 6.2.0 -Scope CurrentUser -Force -Repository PSGallery
+      - name: Run network module suite
+        shell: pwsh
+        run: Invoke-Pester modules/environments.tests.ps1, modules/network/network.tests.ps1, modules/domain-network/domain-network.tests.ps1, modules/domain-platform/domain-platform.tests.ps1, modules/alerts-container-apps/alerts.tests.ps1, modules/postgresql-flexible-server/postgres.tests.ps1, modules/sql-database/sql-database.tests.ps1, modules/alerts-container-apps-job/alerts-job.tests.ps1, modules/alerts-job-runs/alerts-job-runs.tests.ps1, modules/container-apps/container-apps-logs.tests.ps1, modules/container-apps/container-apps-network.tests.ps1, modules/container-apps-env-diagnostics/container-apps-env-diagnostics.tests.ps1, modules/app-platform-stack/app-platform-stack.tests.ps1, modules/event-grid-system-topic/event-grid-system-topic.tests.ps1, modules/app-platform-stack-batch/app-platform-stack-batch.tests.ps1, modules/app-database/app-database.tests.ps1, modules/app-session-share/app-session-share.tests.ps1, modules/private-dns-zone-vnet-link/dns-link.tests.ps1, modules/storage-account/storage-account.tests.ps1, modules/load-balancer/load-balancer.tests.ps1, modules/app-storage/app-storage.tests.ps1, modules/service-bus/service-bus.tests.ps1, modules/key-vault-secret-reader/key-vault-secret-reader.tests.ps1, modules/app-insights/app-insights.tests.ps1, modules/integration-workbook/integration-workbook.tests.ps1, modules/alerts-integration/alerts-integration.tests.ps1, modules/alert-fire-test-identity/alert-fire-test-identity.tests.ps1, modules/platform-bindings/platform-bindings.tests.ps1, ci/alert-fire-test/alert-fire-test.tests.ps1, ci/b2-canary/b2-canary.tests.ps1, ci/telemetry-canary/telemetry-canary.tests.ps1, workloads/shared-services/prod/rg-hub-network/fw-rcg-mdm.tests.ps1, workloads/field-services/nonprod/ops-request-assistant-postgres.tests.ps1, workloads/field-services/nonprod/storage-ready.tests.ps1, workloads/platform/prod/rg-platform-logs/central-logs.tests.ps1, modules/alerts-service-bus/alerts-service-bus.tests.ps1, modules/communication-services/communication-services.tests.ps1, modules/jobs-workbook/jobs.tests.ps1, workloads/platform/prod/rg-platform-airflow-nonprod/airflow.tests.ps1 -Output Detailed -CI
+
+  # The what-if gate (ci/what-if-gate/, docs/adr/0006): previews every
+  # deployment unit the PR affects (ci/units/, ADR-0007) and BLOCKS the PR on resource deletes, property removals,
+  # adoption drift, or a what-if that couldn't run. Before this, what-if only
+  # printed. Bicep has no state file, so this preview is the only thing that
+  # stands between a merged PR and a silently reset live resource.
+  what-if:
+    timeout-minutes: 90
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.relevant == 'true'
+    permissions:
+      id-token: write
+      contents: read
+      pull-requests: write   # sticky PR comment with the gate report
+      actions: read          # download the nightly what-if-snapshot artifact
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # affected-units.sh diffs against the PR's merge base
+      - name: Compute affected deployment units (ADR-0007)
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: bash ci/units/affected-units.sh --base "origin/$BASE_REF" > affected-units.json
+      - name: Use the nightly what-if snapshot, if this PR only changes judging
+        # A PR whose only global change is noise.json or evaluate-what-if.sh
+        # previews every unit (30-70 minutes) though Azure's answer can't
+        # have changed. When what-if-snapshot-reuse.sh allows it, preview-only
+        # units are judged from last night's saved results instead; units the
+        # PR really affects, or that changed on main since, are previewed
+        # fresh. Any doubt (no snapshot, too old, other global changes) means
+        # the full preview, exactly as before.
+        id: snapshot
+        if: needs.changes.outputs.what_if_gate == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          run_id=$(gh run list --workflow what-if-snapshot.yml --branch main --status success --limit 1 --json databaseId -q '.[0].databaseId // empty')
+          if [ -z "$run_id" ]; then echo "Full preview: no successful what-if-snapshot run on main."; exit 0; fi
+          gh run download "$run_id" --name what-if-snapshot --dir what-if-snapshot
+          sha=$(jq -r .sha what-if-snapshot/meta.json)
+          git diff --name-only "origin/$BASE_REF"...HEAD > pr-changed.txt
+          if ! git cat-file -e "$sha^{commit}" 2>/dev/null; then echo "Full preview: snapshot commit $sha isn't in this checkout."; exit 0; fi
+          git diff --name-only "$sha" "$(git merge-base "origin/$BASE_REF" HEAD)" > main-changed.txt
+          set +e
+          bash ci/what-if-gate/what-if-snapshot-reuse.sh --pr-changed pr-changed.txt --main-changed main-changed.txt --raw what-if-snapshot
+          rc=$?
+          set -e
+          [ "$rc" -eq 0 ] && echo "reuse=what-if-snapshot" >> "$GITHUB_OUTPUT"
+          exit 0
+      - name: Azure login (OIDC)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+      - name: Resource provider pre-flight
+        # Found 2026-11-03: MDM dev's first storage deploy failed partway
+        # with MissingSubscriptionRegistration (Microsoft.Storage wasn't
+        # registered), after this gate had passed: what-if doesn't check
+        # registration. Checked here so the PR stops, with what to ask the
+        # cloud team for, before a merge half-deploys. Only the units this
+        # PR would deploy once merged (deploy-plan.sh): adoption and
+        # preview-only units never deploy. This identity has Reader at
+        # management-group scope, so it can always read provider state.
+        run: |
+          bash ci/units/deploy-plan.sh --units affected-units.json --units-out deploy-units.json > /dev/null
+          set +e
+          bash ci/units/provider-preflight.sh --units deploy-units.json --markdown provider-preflight.md > /dev/null
+          rc=$?
+          set -e
+          cat provider-preflight.md >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+      - name: What-if gate
+        id: gate
+        env:
+          # Passed via env, never interpolated into the script: label names
+          # are user-controlled input.
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          # A PR that touches only its own units previews a handful and gains
+          # little here. One that touches the gate, unit tooling, noise.json
+          # or bicepconfig.json is a global match and previews every unit in
+          # the repo, which is where this earns its keep: PR #259 previewed
+          # 613 units in 55 minutes at 8 in fixed batches (2026-10-29).
+          # run-gate.sh now keeps this many calls in flight at all times,
+          # which at ~18s per call is ~12 minutes for 613 units at 16.
+          # Results are always evaluated in index order, so the report does
+          # not depend on this number.
+          CONCURRENCY: ${{ vars.WHATIF_GATE_CONCURRENCY || '16' }}
+          REUSE_DIR: ${{ steps.snapshot.outputs.reuse }}
+        run: |
+          ALLOW=$(echo "$PR_LABELS" | tr ',' '\n' | sed -n 's/^what-if:allow-//p' | paste -sd, -)
+          if [ -n "$ALLOW" ]; then
+            echo "::notice::what-if overrides applied from PR labels: $ALLOW"
+          fi
+          REUSE_ARGS=()
+          [ -n "$REUSE_DIR" ] && REUSE_ARGS=(--reuse-raw "$REUSE_DIR")
+          set +e
+          bash ci/what-if-gate/run-gate.sh --units affected-units.json --allow "$ALLOW" --concurrency "$CONCURRENCY" --markdown what-if-report.md ${REUSE_ARGS[@]+"${REUSE_ARGS[@]}"}
+          echo "rc=$?" >> "$GITHUB_OUTPUT"
+          set -e
+          cat what-if-report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Job trigger plan (ADR-0013)
+        # A unit with a jobs.json owns its jobs' triggers, which deploy-units
+        # patches after the stack deploys (Bicep can't: build-deploy creates
+        # the job). This previews that patch beside the what-if, read only.
+        # A trigger change doesn't block: changing a schedule is what the PR
+        # is for. Only a plan that can't read the jobs fails.
+        if: always() && steps.gate.outputs.rc != ''
+        run: |
+          [ -f what-if-report.md ] && echo >> what-if-report.md
+          bash ci/units/job-triggers.sh --plan --units affected-units.json --markdown job-triggers.md > /dev/null
+          if grep -q 'registered;' job-triggers.md; then
+            cat job-triggers.md >> what-if-report.md
+            cat job-triggers.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Post gate report to PR
+        if: always() && hashFiles('what-if-report.md') != ''
+        # Fork PRs get a read-only token; the step summary still has the report.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          MARKER='<!-- what-if-gate -->'
+          { echo "$MARKER"; cat what-if-report.md; } > comment.md
+          # --paginate runs --jq per page, so select per item and take the first line.
+          EXISTING=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" --paginate \
+            --jq ".[] | select(.body | startswith(\"$MARKER\")) | .id" | head -1)
+          if [ -n "$EXISTING" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$EXISTING" -F body=@comment.md >/dev/null
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" -F body=@comment.md >/dev/null
+          fi
+      - name: Enforce gate verdict
+        run: |
+          case "${{ steps.gate.outputs.rc }}" in
+            0) echo "What-if gate passed." ;;
+            2) echo "::error::What-if gate blocked this PR. See the report in the job summary / PR comment."; exit 1 ;;
+            *) echo "::error::What-if gate failed to run (exit ${{ steps.gate.outputs.rc }})."; exit 1 ;;
+          esac
+
+  policy-check:
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    needs: what-if
+    steps:
+      - uses: actions/checkout@v7
+      - name: Validate policy definitions
+        run: |
+          for f in policies/*.json; do
+            echo "Validating $f"
+            python3 -m json.tool "$f" > /dev/null
+          done
+      # TODO Phase 1: replace with OPA conftest evaluating the what-if plan
+      # output against policies/*.rego once the Rego equivalents exist.
+
+  policy-fixtures:
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    needs: policy-check
+    # DISABLED 2026-09-28 (Joel), see GAPS #61.
+    #
+    # This job creates and deletes real policy definitions, which can only
+    # be done at subscription (or management-group) scope. The identity's
+    # assignment is resource-group scoped, so no role at that scope can
+    # ever grant it -- it has failed on every IaC PR since 2026-09-26 and
+    # was blocking review of unrelated work.
+    #
+    # Granting it subscription-scope write is not the fix either:
+    # AZURE_SUBSCRIPTION_ID_DEV resolves to `Field Services - Non-Prod`, an
+    # active workload subscription, so that would put policy-definition
+    # write access into a live workload. The job wants a sandbox
+    # subscription of its own. Re-enable by removing this `if:` and
+    # pointing PIKE_POLICY_TEST_SUBSCRIPTION at that sandbox.
+    if: false
+    steps:
+      - uses: actions/checkout@v7
+      - name: Azure login (OIDC)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+      - name: Install Pester
+        shell: pwsh
+        run: Install-Module -Name Pester -RequiredVersion 6.2.0 -Scope CurrentUser -Force -Repository PSGallery
+      - name: Run policy fixture suite
+        shell: pwsh
+        env:
+          PIKE_POLICY_TEST_SUBSCRIPTION: ${{ env.AZURE_SUBSCRIPTION_ID }}
+          PIKE_POLICY_TEST_RESOURCE_GROUP: rg-pike-dev-sandbox
+        run: Invoke-Pester policies/policies.tests.ps1 -Output Detailed -CI

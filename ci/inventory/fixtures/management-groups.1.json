@@ -1,0 +1,4 @@
+{"count": 2, "total_records": 2, "skip_token": null, "data": [
+  {"id": "/providers/Microsoft.Management/managementGroups/mg-pike-root", "name": "mg-pike-root", "displayName": "Pike Root", "parent": "tenant-root"},
+  {"id": "/providers/Microsoft.Management/managementGroups/mg-businessapps", "name": "mg-businessapps", "displayName": "Business Applications", "parent": "mg-pike-root"}
+]}

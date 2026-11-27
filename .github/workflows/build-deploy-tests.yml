@@ -1,0 +1,71 @@
+name: build-deploy-tests
+
+# Runs the build & deploy golden path's structural tests
+# (golden-paths/build-deploy/build-deploy.tests.ps1) and the new-service
+# template tests, which until now didn't run in CI at all. The templates
+# call the reusable workflows, so a change to either side runs both.
+#
+# GAPS.md #49 pattern, as in platform-mcp-tests.yml: the trigger is
+# unconditional and the `changes` job decides at runtime whether the tests
+# apply, so `build-deploy-tests` can be made a required check without
+# blocking unrelated PRs.
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: read   # dorny/paths-filter lists the PR's files
+
+jobs:
+  changes:
+    # Named per workflow so main's required checks can tell the four
+    # paths-filter jobs apart (.github/rulesets/main-checks.json).
+    name: build-deploy-tests changes
+    runs-on: ubuntu-latest
+    outputs:
+      workflows: ${{ steps.filter.outputs.workflows }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          filters: |
+            workflows:
+              - '.github/workflows/build-deploy-*.yml'
+              - '.github/workflows/containerize-service-scan.yml'
+              - '.github/actions/**'
+              - 'golden-paths/build-deploy/**'
+              - 'golden-paths/new-service/**'
+              - 'golden-paths/github-repo-request/**'
+              - '.github/workflows/repo-request.yml'
+
+  build-deploy-tests:
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.workflows == 'true'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: false
+      - name: Install actionlint (pinned)
+        # generate-addon-requests.tests.ps1 lints the workflows it
+        # generates, and the reusable workflows themselves are linted
+        # below. Not preinstalled on GitHub's runners.
+        run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Lint the reusable workflows
+        run: actionlint .github/workflows/build-deploy-*.yml .github/workflows/containerize-service-scan.yml .github/workflows/build-deploy-tests.yml golden-paths/new-service/templates/*/.github/workflows/deploy.yml .github/workflows/repo-request.yml
+      - name: Shellcheck the composite actions' and release scripts
+        # shellcheck is preinstalled on GitHub's Ubuntu runners.
+        run: shellcheck .github/actions/*/*.sh golden-paths/build-deploy/release/*.sh golden-paths/github-repo-request/new-app-repo.sh golden-paths/new-service/publish-template-repos.sh golden-paths/new-service/templates/*/db/migrate.sh
+      - name: Install Pester
+        shell: pwsh
+        run: Install-Module -Name Pester -RequiredVersion 6.2.0 -Scope CurrentUser -Force -Repository PSGallery
+      - name: Run the tests
+        shell: pwsh
+        run: Invoke-Pester golden-paths/build-deploy/build-deploy.tests.ps1, golden-paths/build-deploy/deploy-core.tests.ps1, golden-paths/build-deploy/release/release.tests.ps1, golden-paths/new-service/substitute-tokens.tests.ps1, golden-paths/new-service/generate-addon-requests.tests.ps1, golden-paths/new-service/domain-config.tests.ps1, golden-paths/new-service/db-migrate.tests.ps1, golden-paths/new-service/migrate-step.tests.ps1, golden-paths/github-repo-request/new-app-repo.tests.ps1, golden-paths/github-repo-request/resolve-archetype.tests.ps1 -Output Detailed -CI

@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "field-services-nonprod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "field-services-nonprod-rg-fieldservices-qa",
+  "resourceGroup": "rg-fieldservices-qa",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "nonprod",
+  "subscriptionId": "03614ca2-2e7d-4eb7-b2ec-293e243f9dc3"
+}

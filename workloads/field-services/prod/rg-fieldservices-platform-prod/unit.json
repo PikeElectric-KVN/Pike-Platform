@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "field-services-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "field-services-prod-rg-fieldservices-platform-prod",
+  "resourceGroup": "rg-fieldservices-platform-prod",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "368a720d-0c06-465b-aefe-9d5645f77283"
+}

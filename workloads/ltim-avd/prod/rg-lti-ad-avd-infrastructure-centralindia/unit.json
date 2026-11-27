@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "ltim-avd-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "ltim-avd-prod-rg-lti-ad-avd-infrastructure-centralindia",
+  "resourceGroup": "rg-lti-ad-avd-infrastructure-centralindia",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "1a56be6d-2f4e-4f61-b861-357a63643590"
+}

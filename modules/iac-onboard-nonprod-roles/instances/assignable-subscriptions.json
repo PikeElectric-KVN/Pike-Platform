@@ -1,0 +1,7 @@
+{
+  "_note": "The subscriptions the two onboarding roles are assignable in (modules/iac-onboard-nonprod-roles, roles.bicepparam). Field Services and MDM are hand-maintained (Joel, 2026-11-09). A domain request (domain-requests/<domain>.json) adds its non-prod subscription here through ci/units/generate-from-request.sh, marked with its domain request. Widening is an RBAC change: a cloud lead re-deploys the roles at mg-pikeroot after merge.",
+  "subscriptions": [
+    { "subscriptionId": "03614ca2-2e7d-4eb7-b2ec-293e243f9dc3", "name": "Field Services Non-Prod" },
+    { "subscriptionId": "ad482d17-e1b7-496f-9d97-f56b905c6530", "name": "Master Data Platform - Non-Prod" }
+  ]
+}

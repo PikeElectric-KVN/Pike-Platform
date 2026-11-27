@@ -1,0 +1,53 @@
+{
+  "$schema": "../capability.schema.json",
+  "capability": "postgresql-flexible-server",
+  "family": "database",
+  "status": "supported",
+  "description": "Azure Database for PostgreSQL Flexible Server — Entra-only auth by default.",
+  "module": "modules/postgresql-flexible-server",
+  "requestSection": "database",
+  "nonprod": { "default": "dev-small", "fallbacks": ["dev-general-purpose"] },
+  "prod": { "default": "prod-standard" },
+  "profiles": {
+    "dev-small": {
+      "stage": "nonprod",
+      "resilience": "none",
+      "rtoMinutes": null,
+      "rpoMinutes": null,
+      "description": "Burstable, 2 vCore — dev/staging only, not for sustained load. Not in East US 2: Azure has refused every new Burstable server there since about 2026-10-03 (GAPS.md #196); use dev-general-purpose.",
+      "settings": {
+        "skuName": "Standard_B2s",
+        "tier": "Burstable"
+      }
+    },
+    "dev-general-purpose": {
+      "stage": "nonprod",
+      "resilience": "none",
+      "rtoMinutes": null,
+      "rpoMinutes": null,
+      "description": "General Purpose, 2 vCore, no HA — dev/staging only. Use it in East US 2, where Azure refuses new Burstable servers in every subscription (GAPS.md #196; MDM 2026-10-31, UnitTrack 2026-11-12).",
+      "settings": {
+        "skuName": "Standard_D2ds_v5",
+        "tier": "GeneralPurpose",
+        "highAvailability": "Disabled"
+      }
+    },
+    "prod-standard": {
+      "stage": "prod",
+      "resilience": "zonal",
+      "rtoMinutes": 720,
+      "rpoMinutes": 60,
+      "description": "General Purpose, 4 vCore — default prod tier. Zone-redundant HA, geo-redundant backup, 35-day point-in-time restore (G5). Geo-redundant backup is set when the server is created and can't be changed later.",
+      "settings": {
+        "skuName": "Standard_D4ds_v5",
+        "tier": "GeneralPurpose",
+        "highAvailability": "ZoneRedundant",
+        "geoRedundantBackup": "Enabled",
+        "backupRetentionDays": 35
+      }
+    }
+  },
+  "creationOnly": {
+    "geoRedundantBackup": "Azure can't turn geo-redundant backup on or off on an existing server (modules/postgresql-flexible-server)."
+  }
+}

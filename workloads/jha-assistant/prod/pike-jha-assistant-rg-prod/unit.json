@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "jha-assistant-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "jha-assistant-prod-pike-jha-assistant-rg-prod",
+  "resourceGroup": "pike-jha-assistant-rg-prod",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "c298b22f-4930-44d1-8fca-8b5ed74776b8"
+}

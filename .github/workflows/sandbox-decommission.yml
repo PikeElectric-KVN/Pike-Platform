@@ -1,0 +1,164 @@
+name: sandbox-decommission
+
+# Self-service sandbox teardown — see golden-paths/sandbox-decommission.
+# Closes a real, previously-undocumented-but-never-built gap named in
+# docs/environment-strategy.md: "an automated check that flags
+# inactive sandboxes for renewal or decommission." Deliberately scoped
+# to Sandbox-management-group subscriptions ONLY — never a domain's
+# Non-Prod/Prod subscription. That scope check
+# (golden-paths/sandbox-decommission/verify-sandbox.sh) is a real,
+# live Azure query every run, with no override flag, by design.
+#
+# Two modes, not one — "propose, then confirm," same shape as this
+# platform's what-if/deploy split everywhere else:
+#   propose  - verify + dry-run only. Always safe to run. Shows what's
+#              actually in the subscription before anyone commits to
+#              anything. No destructive action, ever, in this mode.
+#   execute  - runs the same verify + dry-run, THEN requires
+#              confirm_subscription_name to match the subscription's
+#              real display name EXACTLY (not fuzzy, not case-
+#              insensitive) before cancelling. A typo or a copy-paste
+#              of the wrong name fails closed, not open.
+#
+# az account subscription cancel does NOT immediately delete anything —
+# Azure holds a cancelled subscription in a ~90-day grace period before
+# permanent deletion. Worth knowing, not a substitute for the
+# confirmation gate above.
+#
+# Recommended, not yet configured here (needs a real org owner):
+# require this workflow's "execute" runs to go through a GitHub
+# Environment with required reviewers, the same way any other
+# irreversible production action should — see golden-paths/
+# sandbox-decommission/README.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      subscription_id:
+        description: "The sandbox subscription's ID"
+        required: true
+        type: string
+      action:
+        description: "propose (safe, always) or execute (actually cancels — requires confirm_subscription_name)"
+        required: true
+        type: choice
+        options:
+          - propose
+          - execute
+        default: propose
+      reason:
+        description: "Why this sandbox is being decommissioned"
+        required: true
+        type: string
+      confirm_subscription_name:
+        description: "Required for 'execute' only — must exactly match the subscription's real display name"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  verify-and-propose:
+    runs-on: ubuntu-latest
+    outputs:
+      is-sandbox: ${{ steps.verify.outputs.is-sandbox }}
+      display-name: ${{ steps.verify.outputs.display-name }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Azure login (OIDC)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_PLATFORM_SUBSCRIPTION_ID }}
+
+      - name: Verify this is actually a sandbox subscription — no override exists
+        id: verify
+        run: |
+          chmod +x golden-paths/sandbox-decommission/verify-sandbox.sh
+          RESULT=$(golden-paths/sandbox-decommission/verify-sandbox.sh "${{ inputs.subscription_id }}")
+          echo "$RESULT" > verify-result.json
+          echo "is-sandbox=$(echo "$RESULT" | jq -r .isSandbox)" >> "$GITHUB_OUTPUT"
+          echo "display-name=$(echo "$RESULT" | jq -r .displayName)" >> "$GITHUB_OUTPUT"
+
+          if [ "$(echo "$RESULT" | jq -r .isSandbox)" != "true" ]; then
+            {
+              echo "## ❌ Refused — not a sandbox subscription"
+              echo '```json'
+              echo "$RESULT" | jq .
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::$(echo "$RESULT" | jq -r .reason)"
+            exit 1
+          fi
+
+          {
+            echo "## Sandbox verification"
+            echo '```json'
+            echo "$RESULT" | jq .
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Dry-run inventory — what's actually in here
+        run: |
+          chmod +x golden-paths/sandbox-decommission/dry-run-summary.sh
+          RESULT=$(golden-paths/sandbox-decommission/dry-run-summary.sh "${{ inputs.subscription_id }}")
+          {
+            echo "## Dry-run: what this subscription actually contains"
+            echo '```json'
+            echo "$RESULT" | jq .
+            echo '```'
+            echo "Reason on record: ${{ inputs.reason }}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "${{ inputs.action }}" = "propose" ]; then
+            {
+              echo ""
+              echo "**Mode: propose — nothing was changed.** Re-run with \`action: execute\` and \`confirm_subscription_name\` set to the exact display name above to actually decommission this sandbox."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  execute:
+    needs: verify-and-propose
+    if: inputs.action == 'execute' && needs.verify-and-propose.outputs.is-sandbox == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require an exact display-name match — no fuzzy confirmation
+        run: |
+          ACTUAL="${{ needs.verify-and-propose.outputs.display-name }}"
+          PROVIDED="${{ inputs.confirm_subscription_name }}"
+          if [ -z "$PROVIDED" ] || [ "$PROVIDED" != "$ACTUAL" ]; then
+            echo "::error::confirm_subscription_name ('${PROVIDED}') does not exactly match this subscription's real display name ('${ACTUAL}'). Refusing to proceed — copy the exact name from the verify-and-propose job's summary, don't guess or retype from memory."
+            exit 1
+          fi
+
+      - name: Azure login (OIDC)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_PLATFORM_SUBSCRIPTION_ID }}
+
+      - name: Cancel the subscription (Azure holds a ~90-day grace period before permanent deletion)
+        run: |
+          az account subscription cancel --id "${{ inputs.subscription_id }}"
+          {
+            echo "## ✅ Decommissioned"
+            echo "- Subscription: ${{ needs.verify-and-propose.outputs.display-name }} (\`${{ inputs.subscription_id }}\`)"
+            echo "- Cancelled by: ${{ github.actor }}"
+            echo "- Reason: ${{ inputs.reason }}"
+            echo "- Azure will permanently delete this subscription after its ~90-day grace period, not immediately."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: File an audit record
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create \
+            --title "Sandbox decommissioned: ${{ needs.verify-and-propose.outputs.display-name }}" \
+            --body "Subscription \`${{ inputs.subscription_id }}\` cancelled by @${{ github.actor }} on $(date -u +%Y-%m-%d). Reason: ${{ inputs.reason }}. Azure's ~90-day grace period applies before permanent deletion." \
+            --label "sandbox-decommission"

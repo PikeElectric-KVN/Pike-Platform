@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "edw-nonprod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "edw-nonprod-rg-edw-dev-fc",
+  "resourceGroup": "rg-edw-dev-fc",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "nonprod",
+  "subscriptionId": "f8220797-80f4-49f2-8d85-092193eee049"
+}

@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "business-apps-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "business-apps-prod-rg-infrastructure-prod",
+  "resourceGroup": "rg-infrastructure-prod",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "87f4a1d8-571b-4676-b2c8-42b7c0d75cf5"
+}

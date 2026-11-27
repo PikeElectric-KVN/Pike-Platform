@@ -1,0 +1,168 @@
+name: repo-request
+
+# New-app onboarding, step one (O6; decision D4, 2026-11-06). Creates a new
+# app's private repo from a Pike golden-path template, before its workload
+# request is resolved: the request's units trust the repo by its numeric ID
+# (app-platform-stack's federated credential), so the repo has to exist
+# first. Run by whoever is making the request (Claude Code with the
+# pike-platform MCP, or the ops-request assistant once it has its own App):
+#
+#   gh workflow run repo-request.yml --repo PikeElectric/pike-platform --ref main \
+#     -f repo-name=crewboard -f domain=field-services -f archetype=api-service \
+#     -f owning-team=field-services-developers -f owner=field-services-team -f cost-center=CC-FIELDSERVICES
+#
+# Then: generate-from-request.sh --resolve on the request picks up the repo ID.
+#
+# Authenticates as the repo-provisioning GitHub App
+# (golden-paths/github-repo-request/repo-provisioning-app.md), whose key is
+# only in the platform-repos environment (deployment branch: main). It is
+# not the requests App (G8), which can only open PRs here. The App can
+# create repos org-wide, so this workflow only ever:
+#   - runs from main (the environment's branch rule, and the check below);
+#   - creates a NEW private repo, refusing one that exists;
+#   - from a template on the fixed list (resolve-archetype.sh);
+#   - with a name that's a valid workload name, no reserved prefix, and the
+#     domain's prefix if it sets one (new-app-repo.sh);
+#   - for someone who's a member of the owning team.
+# Inputs reach shell only through env, never interpolated into scripts.
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo-name:
+        description: "Repo name, which is also the workload name in the request (e.g. crewboard)"
+        required: true
+      domain:
+        description: "Domain (domains/<domain>.json), e.g. field-services"
+        required: true
+      archetype:
+        description: "Template: api-service, worker, static-frontend (Node.js), api-service-python or worker-python"
+        required: true
+      owning-team:
+        description: "GitHub team slug that owns the app; the person running this must be in it"
+        required: true
+      owner:
+        description: "Owner tag (as in the request)"
+        required: true
+      cost-center:
+        description: "Cost center tag, CC-… (as in the request)"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: repo-request-${{ inputs.repo-name }}
+  cancel-in-progress: false
+
+jobs:
+  create:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: platform-repos
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check the request and work out the template values
+        env:
+          REPO_NAME: ${{ inputs.repo-name }}
+          DOMAIN: ${{ inputs.domain }}
+          ARCHETYPE: ${{ inputs.archetype }}
+          OWNING_TEAM: ${{ inputs.owning-team }}
+          OWNER: ${{ inputs.owner }}
+          COST_CENTER: ${{ inputs.cost-center }}
+          ORG: ${{ github.repository_owner }}
+        run: bash golden-paths/github-repo-request/new-app-repo.sh > new-app-repo.json
+
+      - name: Repo-provisioning App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.REPO_REQUEST_APP_ID }}
+          private-key: ${{ secrets.REPO_REQUEST_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+
+      - name: Check the person running this is in the owning team
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          ORG: ${{ github.repository_owner }}
+          TEAM: ${{ inputs.owning-team }}
+          ACTOR: ${{ github.triggering_actor }}
+        run: |
+          state=$(gh api "orgs/$ORG/teams/$TEAM/memberships/$ACTOR" --jq .state 2>/dev/null || true)
+          if [ "$state" != "active" ]; then
+            echo "::error::$ACTOR isn't an active member of $ORG/$TEAM, which would own the repo."
+            exit 1
+          fi
+
+      - name: Create the repo from its template (new, private)
+        id: create
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          TEAM: ${{ inputs.owning-team }}
+        run: |
+          REPO=$(jq -r .repository new-app-repo.json)
+          TEMPLATE=$(jq -r .template new-app-repo.json)
+          if gh api "repos/$REPO" --silent 2>/dev/null; then
+            echo "::error::$REPO already exists; this never takes over an existing repo."
+            exit 1
+          fi
+          gh repo create "$REPO" --template "$TEMPLATE" --private
+          # Creating from a template copies its contents asynchronously.
+          for _ in $(seq 1 30); do
+            gh api "repos/$REPO/commits?per_page=1" --silent 2>/dev/null && break
+            sleep 2
+          done
+          gh api --method PUT "orgs/${REPO%%/*}/teams/$TEAM/repos/$REPO" -f permission=maintain
+          echo "repo=$REPO" >> "$GITHUB_OUTPUT"
+          echo "id=$(gh api "repos/$REPO" --jq .id)" >> "$GITHUB_OUTPUT"
+
+      - name: Fill in the template's tokens for dev
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPO: ${{ steps.create.outputs.repo }}
+        run: |
+          jq .values new-app-repo.json > values.json
+          git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" app
+          python3 golden-paths/new-service/substitute-tokens.py app values.json | tee substitution.json
+          cd app
+          git config user.name "pike-platform repo-request"
+          git config user.email "noreply@github.com"
+          git add -A
+          git diff --cached --quiet || { git commit -q -m "Fill in golden-path values for dev (pike-platform repo-request)"; git push -q; }
+
+      - name: Protection and security settings
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPO: ${{ steps.create.outputs.repo }}
+        run: |
+          BRANCH=$(gh api "repos/$REPO" --jq .default_branch)
+          gh api --method PUT "repos/$REPO/branches/$BRANCH/protection" --input - <<'EOF'
+          {
+            "required_status_checks": null,
+            "enforce_admins": true,
+            "required_pull_request_reviews": { "required_approving_review_count": 1 },
+            "restrictions": null
+          }
+          EOF
+          gh api --method PATCH "repos/$REPO" \
+            -f "security_and_analysis[secret_scanning][status]=enabled" \
+            -f "security_and_analysis[secret_scanning_push_protection][status]=enabled"
+          gh api --method PUT "repos/$REPO/vulnerability-alerts"
+
+      - name: Summary
+        env:
+          REPO: ${{ steps.create.outputs.repo }}
+          REPO_ID: ${{ steps.create.outputs.id }}
+        run: |
+          {
+            echo "## Created \`$REPO\` (ID $REPO_ID)"
+            echo ""
+            echo "Next: run \`bash ci/units/generate-from-request.sh --resolve\` on the workload request, then \`--all\`, and open the PR."
+            echo ""
+            echo "Template tokens:"
+            echo '```json'
+            cat substitution.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

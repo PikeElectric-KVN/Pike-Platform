@@ -1,0 +1,77 @@
+name: ai-agent-tier1-tests
+
+# Runs the Tier 1 agent golden path's Pester suites
+# (golden-paths/ai-agent-tier1/*.tests.ps1). These scripts decide what the
+# Tier 1 agent may diagnose, propose, and AUTO-MERGE (classify-file-
+# environment.sh, check-merge-gate.sh), so a regression there is
+# safety-relevant. Until this workflow, nothing ran them in CI.
+#
+# A dedicated workflow rather than another iac-ci.yml job: these aren't IaC
+# checks, and iac-ci.yml is under heavy concurrent change (several open
+# PRs), so a separate file keeps this independently reviewable,
+# mergeable and, later, requirable.
+#
+# GAPS.md #49 pattern: the trigger is unconditional and the `changes` job
+# decides at runtime whether the suites apply. A job skipped via `if:`
+# still reports a passing status, so `tier1-agent-tests` can be made a
+# required check without blocking unrelated PRs. A path-filtered trigger
+# would never report on those PRs, and a required check would then block
+# them forever.
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: read   # dorny/paths-filter lists the PR's files
+
+jobs:
+  changes:
+    # Named per workflow so main's required checks can tell the four
+    # paths-filter jobs apart (.github/rulesets/main-checks.json).
+    name: ai-agent-tier1-tests changes
+    runs-on: ubuntu-latest
+    outputs:
+      tier1: ${{ steps.filter.outputs.tier1 }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          filters: |
+            tier1:
+              - 'golden-paths/ai-agent-tier1/**'
+              # detect-failure.tests.ps1 reads Tier 0's real captured failures
+              - 'golden-paths/ai-agent-tier0/fixtures/**'
+              - '.github/workflows/ai-agent-tier1-tests.yml'
+
+  tier1-agent-tests:
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.tier1 == 'true'
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check tools the suites use
+        run: |
+          # jq: every script's JSON handling. az bicep: propose-fix's "the
+          # fix still compiles" test. gh is only stubbed in tests (never
+          # called for real) but is checked so a stub-path mistake is obvious.
+          for t in jq az gh bash base64; do
+            command -v "$t" >/dev/null || { echo "::error::$t is not installed on this runner"; exit 1; }
+          done
+          jq --version
+          az version --query '"azure-cli"' -o tsv
+      - name: Install Bicep CLI
+        # Explicit, so a download failure fails here with a clear message
+        # instead of as a confusing test failure later.
+        run: az bicep install && az bicep version
+      - name: Install Pester
+        shell: pwsh
+        run: Install-Module -Name Pester -RequiredVersion 6.2.0 -Scope CurrentUser -Force -Repository PSGallery
+      - name: Run every Tier 1 suite
+        shell: pwsh
+        run: |
+          $suites = (Get-ChildItem golden-paths/ai-agent-tier1 -Filter '*.tests.ps1').FullName
+          if (-not $suites) { throw "No *.tests.ps1 found under golden-paths/ai-agent-tier1" }
+          $suites | ForEach-Object { "Suite: $_" }
+          Invoke-Pester -Path $suites -Output Detailed -CI

@@ -1,0 +1,407 @@
+name: deploy-units
+
+# ADR-0007 Phase 3, stage 1: DRY RUN. On every merge to main, computes which
+# deployment units the merge would deploy, in what order, and the exact
+# `az stack group create` command for each, then publishes that plan to the
+# job summary and as an artifact. It deploys NOTHING and makes no Azure
+# changes. Real deploys are stage 2, once a deploy identity exists
+# (ADR-0007 open decision 1, docs/adr/0008).
+#
+# Push to main only, no workflow_dispatch: what deploys is what merged,
+# never an ad hoc run with hand-picked inputs (Marching Orders: "no console
+# changes, ever" extends to no unreviewed one-off deploys).
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  # One plan (later: one deploy) at a time, in merge order. Never cancel an
+  # in-flight run: a half-finished deploy is worse than a queued one.
+  group: deploy-units
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read   # deploy-base.sh: the last successful deploy-units run
+    outputs:
+      base: ${{ steps.affected.outputs.base }}
+      deploy_count: ${{ steps.plan.outputs.deploy_count }}
+      onboard_count: ${{ steps.onboard.outputs.onboard_count }}
+      onboard_new_count: ${{ steps.onboard.outputs.onboard_new_count }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # affected-units.sh diffs this merge against the last deployed main
+      - name: Compute affected units since the last successful deploy
+        id: affected
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Not github.event.before: a merge whose run was cancelled while
+          # waiting (one waiting run per concurrency group) or that failed
+          # would drop out of every later diff. deploy-base.sh says why and
+          # when it falls back to the previous tip of main.
+          BEFORE=$(bash ci/units/deploy-base.sh --repo "${{ github.repository }}" \
+            --run-id "${{ github.run_id }}" --before "${{ github.event.before }}")
+          echo "base=$BEFORE" >> "$GITHUB_OUTPUT"
+          echo "Diffing ${BEFORE}...HEAD"
+          bash ci/units/affected-units.sh --base "$BEFORE" > affected-units.json
+          # For onboarding (O7): which grant instances this merge added or
+          # changed, and the unit catalog to find their units in.
+          git diff --name-status --no-renames "$BEFORE" HEAD > changed-files.tsv
+          bash ci/units/validate-units.sh --json > all-units.json
+      - name: Build deploy plan (dry run)
+        id: plan
+        run: |
+          bash ci/units/deploy-plan.sh --units affected-units.json \
+            --markdown deploy-plan.md --units-out deploy-units.json > deploy-plan.json
+          echo "deploy_count=$(jq .deployCount deploy-plan.json)" >> "$GITHUB_OUTPUT"
+          cat deploy-plan.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Units to onboard (new resource groups, from approved rendered grants)
+        id: onboard
+        run: |
+          bash ci/units/onboard-units.sh --plan deploy-plan.json --changed changed-files.tsv --units all-units.json > onboard.json
+          echo "onboard_count=$(jq length onboard.json)" >> "$GITHUB_OUTPUT"
+          echo "onboard_new_count=$(jq 'map(select(.new)) | length' onboard.json)" >> "$GITHUB_OUTPUT"
+          jq -r 'if length == 0 then "No new units to onboard." else "### Units to onboard\n" + (map("- `\(.instance)`" + (if .new then "" else " (changed grant, re-applied)" end)) | join("\n")) end' onboard.json >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload plan
+        uses: actions/upload-artifact@v7
+        with:
+          name: deploy-plan
+          path: |
+            affected-units.json
+            deploy-plan.json
+            deploy-plan.md
+            deploy-units.json
+            onboard.json
+
+  # New-app onboarding (O5; decisions D1-D7, 2026-11-06). A new non-prod unit
+  # generated from a workload request has a grant instance the engine
+  # rendered and the cloud team approved on the PR (merge-policy verdict
+  # nonprod-onboarding). Before anything previews or deploys the unit, this
+  # applies that instance: it creates the unit's resource group and grants
+  # the deploy and plan identities on it. Logs in as id-iac-onboard-nonprod
+  # (modules/iac-onboard-nonprod-identity): it can create resource groups
+  # and write only the four allowlisted roles for those two identities, and
+  # can't delete either (modules/iac-onboard-nonprod-roles, -grant). O7: it
+  # also re-applies a generated instance the merge changed (re-rendered by
+  # the engine, cmp-checked and cloud-team approved the same way), even
+  # when its unit doesn't deploy. Runs only when the plan has instances to
+  # apply, so merges that touch none never need this identity.
+  onboard:
+    runs-on: ubuntu-latest
+    needs: plan
+    if: vars.DEPLOY_WHATIF_ENABLED == 'true' && needs.plan.outputs.onboard_count != '0'
+    environment: nonprod-onboarding
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: deploy-plan
+      - name: Azure login (OIDC)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_ONBOARD_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - name: Create each new resource group and grant the pipeline on it
+        run: bash ci/units/onboard-units.sh --apply onboard.json --markdown "$GITHUB_STEP_SUMMARY"
+
+  # The pre-deploy what-if re-check (ADR-0007 §5 step 4): the same gate as
+  # PRs, against the merged commit, so a unit whose live state drifted since
+  # review would stop instead of deploying. Off until an identity trusted for
+  # pushes to main exists. The PR what-if identity only trusts pull_request
+  # tokens (modules/iac-ci-whatif-identity), on purpose. Turn it on with the
+  # repo variable DEPLOY_WHATIF_ENABLED=true plus AZURE_PLAN_CLIENT_ID.
+  #
+  # Logs in as id-iac-plan-main (modules/iac-plan-main-identity) — Reader +
+  # Pike IaC What-If Operator, read-only — never the deploy identity below,
+  # per ADR-0008 principle 3 (one identity per layer x stage x purpose).
+  # environment: plan puts this job under GitHub's environment-scoped OIDC
+  # trust (ADR-0008 principle 4): the credential only works for a job GitHub
+  # has let into the `plan` environment.
+  #
+  # After onboard (when it runs): a new unit's group and the plan identity's
+  # Reader on it exist only once onboard has applied its grant.
+  whatif-recheck:
+    runs-on: ubuntu-latest
+    needs: [plan, onboard]
+    if: >-
+      always() && needs.plan.result == 'success'
+      && (needs.onboard.result == 'success' || needs.onboard.result == 'skipped')
+      && vars.DEPLOY_WHATIF_ENABLED == 'true' && needs.plan.outputs.deploy_count != '0'
+    environment: plan
+    permissions:
+      id-token: write
+      contents: read
+      pull-requests: read   # to read the merged PR's what-if:allow-<rule> labels, below
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: deploy-plan
+      - name: Carry forward the what-if:allow-<rule> overrides of the PRs this run deploys
+        id: overrides
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ needs.plan.outputs.base }}
+        run: |
+          # Found 2026-10-02: this recheck runs against an already-merged
+          # commit, with no PR of its own to label — so a finding a human
+          # already reviewed and overrode during PR review (e.g. a benign
+          # property-removal noise case) would otherwise re-block every
+          # future deploy of that unit, forever, with no way to clear it.
+          # Inherits exactly the overrides approved on the PR that actually
+          # merged this commit, via GitHub's commit->PR association — not
+          # parsed from the commit message, which `gh pr merge --squash`
+          # doesn't reliably suffix with "(#N)" the way the web UI's own
+          # squash button does.
+          # Since 2026-11-13 a run can deploy several merges (the plan diffs
+          # from the last successful run, ci/units/deploy-base.sh), so this
+          # takes the overrides of each merged PR from the plan's base to
+          # this commit, not only this commit's.
+          COMMITS=$(gh api "repos/${{ github.repository }}/compare/${BASE}...${{ github.sha }}" --jq '.commits[].sha')
+          ALLOW=""
+          for sha in $COMMITS; do
+            PR_NUMBER=$(gh api "repos/${{ github.repository }}/commits/$sha/pulls" --jq '.[0].number // empty')
+            if [ -z "$PR_NUMBER" ]; then
+              echo "No PR found for ${sha:0:7}: no overrides from it."
+              continue
+            fi
+            PR_ALLOW=$(gh pr view "$PR_NUMBER" --repo "${{ github.repository }}" --json labels \
+              --jq '[.labels[].name | select(startswith("what-if:allow-")) | sub("^what-if:allow-";"")] | join(",")')
+            echo "Carrying forward overrides from PR #$PR_NUMBER (${sha:0:7}): ${PR_ALLOW:-<none>}"
+            ALLOW="${ALLOW:+$ALLOW,}$PR_ALLOW"
+          done
+          ALLOW=$(tr ',' '\n' <<<"$ALLOW" | sed '/^$/d' | sort -u | paste -sd, -)
+          echo "allow=$ALLOW" >> "$GITHUB_OUTPUT"
+      - name: Azure login (OIDC)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_PLAN_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true   # each unit names its own subscription
+      - name: Resource provider pre-flight
+        # Found 2026-11-03: MDM dev's first storage deploy failed partway
+        # with MissingSubscriptionRegistration; what-if had passed. A
+        # missing registration stops the deploy here, before anything is
+        # applied. --unreadable warn: this identity has Reader on each
+        # unit's resource group, not its subscription, and reading provider
+        # state at subscription scope from that isn't proven. iac-ci's PR
+        # job (Reader at management-group scope) is the check that blocks.
+        run: |
+          set +e
+          bash ci/units/provider-preflight.sh --units deploy-units.json --unreadable warn --markdown provider-preflight.md > /dev/null
+          rc=$?
+          set -e
+          cat provider-preflight.md >> "$GITHUB_STEP_SUMMARY"
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::Resource provider pre-flight failed (exit $rc). This deploy would NOT proceed."
+            exit 1
+          fi
+      - name: What-if gate on the units that would deploy
+        env:
+          # Same knob as the PR gate. This re-check runs immediately before a
+          # deploy, so its latency is on the critical path.
+          CONCURRENCY: ${{ vars.WHATIF_GATE_CONCURRENCY || '8' }}
+          ALLOW: ${{ steps.overrides.outputs.allow }}
+        run: |
+          set +e
+          bash ci/what-if-gate/run-gate.sh --units deploy-units.json --allow "$ALLOW" --concurrency "$CONCURRENCY" --markdown recheck.md
+          rc=$?
+          set -e
+          cat recheck.md >> "$GITHUB_STEP_SUMMARY"
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::Pre-deploy what-if re-check blocked (exit $rc). This deploy would NOT proceed."
+            exit 1
+          fi
+
+  # ADR-0007 Phase 3 stage 2, first slice (ADR-0008 §6 "rollout: smallest
+  # grant first"). Logs in as id-iac-deploy-workloads-nonprod
+  # (modules/iac-deploy-workloads-nonprod-identity) and actually runs the
+  # nonprod-wave `az stack group create` commands the plan job computed —
+  # but ONLY for units listed in ci/units/granted-nonprod-units.txt. That
+  # identity currently has Contributor on rg-pike-dev-sandbox alone
+  # (ADR-0008 §6 decided 2026-09-30: prove the mechanism on one inert RG
+  # before any real workload RG), so this filters the plan down to exactly
+  # what it can actually touch rather than attempting every nonprod unit
+  # and relying on Azure AuthorizationFailed as the gate — that would just
+  # be a noisy failure on every merge that touches a not-yet-granted unit
+  # (e.g. rg-pdf-extractor-{dev,qa,uat}, same subscription, not yet
+  # granted). The prod wave is always skipped here: prod deploys only from
+  # a prod/* tag, through deploy-prod.yml (plan PS-3). The global-stage wave
+  # is skipped too: no deploy identity exists for it yet (ADR-0008 §6).
+  deploy:
+    runs-on: ubuntu-latest
+    # Backstop behind the per-unit UNIT_TIMEOUT_MINUTES below. Found
+    # 2026-11-01: this job had no timeout, so one Postgres create that hung
+    # for 3.5 hours (2026-10-30) held the deploy-units queue, and the run
+    # waiting behind it took 6.6 hours end to end.
+    timeout-minutes: 120
+    needs: [plan, whatif-recheck]
+    # !cancelled() and explicit results, not the implicit success(): onboard
+    # is an ancestor (through whatif-recheck) and is skipped whenever nothing
+    # needs onboarding, and a skipped ancestor makes success() false. From O5
+    # (#361) until this fix, every deploy without onboarding was skipped
+    # while the run reported success (found 2026-11-10, run 42868039781).
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && needs.whatif-recheck.result == 'success'
+      && vars.DEPLOY_WHATIF_ENABLED == 'true' && needs.plan.outputs.deploy_count != '0'
+    environment: nonprod
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: deploy-plan
+      - name: Azure login (OIDC)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_DEPLOY_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true   # each unit names its own subscription
+      - name: Deploy the nonprod wave, filtered to granted units
+        env:
+          # One unit's `az stack group create`. Postgres Flexible Server, the
+          # slowest create so far, takes about 15 minutes; anything past 45
+          # is stuck, not slow.
+          UNIT_TIMEOUT_MINUTES: 45
+        run: |
+          set -euo pipefail
+          ALLOWLIST="ci/units/granted-nonprod-units.txt"
+
+          # Exact full-line match: comment ('#...') and blank lines in the
+          # allowlist never match a real unit name, so no separate filtering
+          # pass is needed. Avoids mapfile/readarray (bash 4+ only).
+          is_granted() { grep -qxF "$1" "$ALLOWLIST"; }
+
+          echo "## Deploy (nonprod wave)" >> "$GITHUB_STEP_SUMMARY"
+
+          # Prod never deploys on merge: only deploy-prod.yml does, from a
+          # prod/ tag on a commit on main (plan PS-3, Joel 2026-11-11).
+          prod_count="$(jq '[.waves[] | select(.stage == "prod") | .units[]] | length' deploy-plan.json)"
+          if [ "$prod_count" != "0" ]; then
+            echo "::notice::Skipping $prod_count prod unit(s): prod units deploy on the next prod/* tag via deploy-prod.yml."
+            echo "$prod_count prod unit(s) not deployed here: prod units deploy on the next \`prod/*\` tag via \`deploy-prod.yml\` (docs/runbooks/deploy-to-prod.md)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          global_wave="$(jq -r '[.waves[] | select(.stage == "global")] | length' deploy-plan.json)"
+          if [ "$global_wave" != "0" ]; then
+            echo "::warning::Skipping stage [global] — no deploy identity exists yet for it (ADR-0008 §6)."
+          fi
+
+          nonprod_wave="$(jq '.waves[] | select(.stage == "nonprod")' deploy-plan.json)"
+          if [ -z "$nonprod_wave" ]; then
+            echo "No nonprod-stage units in this deploy." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # Cancels a stuck deployment left over from a PREVIOUS run of this
+          # job that was cancelled mid-flight. Found 2026-10-02: cancelling
+          # this GitHub Actions job kills the runner, but the Azure-side
+          # deployment `az stack group create` had already started keeps
+          # running server-side regardless — a later retry then blocks
+          # silently behind it, with no error pointing at the cause, for as
+          # long as that stale operation takes (one observed case: 100+
+          # minutes). Safe to assume any "Running" deployment found here is
+          # stale, never a legitimate concurrent one: deploy-units.yml's own
+          # concurrency group (cancel-in-progress: true) means only one run
+          # of this workflow is ever active, and within a run each unit's
+          # `az stack group create` is synchronous — there is no path by
+          # which this same job could already have a genuinely in-progress
+          # deployment for a unit it hasn't reached yet.
+          clear_stuck_deployment() {
+            local rg="$1" sub="$2"
+            local stuck
+            stuck=$(az deployment group list --resource-group "$rg" --subscription "$sub" \
+              --query "[?properties.provisioningState=='Running'].name" -o tsv 2>/dev/null || true)
+            for d in $stuck; do
+              echo "::warning::Clearing stale 'Running' deployment '$d' in $rg (left over from a cancelled prior run)"
+              az deployment group cancel --resource-group "$rg" --name "$d" --subscription "$sub" || true
+            done
+          }
+
+          fail=0
+          while IFS=$'\t' read -r name path resourceGroup subscriptionId command; do
+            if is_granted "$name"; then
+              clear_stuck_deployment "$resourceGroup" "$subscriptionId"
+              echo "### \`$path\` — deploying" >> "$GITHUB_STEP_SUMMARY"
+              echo "\`$command\`" >> "$GITHUB_STEP_SUMMARY"
+              echo "Running: $command"
+              rc=0
+              timeout --signal=TERM --kill-after=60 "${UNIT_TIMEOUT_MINUTES}m" bash -c "$command" || rc=$?
+              if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+                # Killing the CLI leaves the Azure-side deployment running
+                # (see clear_stuck_deployment), so cancel it now rather than
+                # leaving it to block the next run.
+                echo "::error::Deploy timed out after ${UNIT_TIMEOUT_MINUTES} minutes for $name ($path); cancelling its Azure deployment"
+                echo "**TIMED OUT** after ${UNIT_TIMEOUT_MINUTES} minutes" >> "$GITHUB_STEP_SUMMARY"
+                clear_stuck_deployment "$resourceGroup" "$subscriptionId"
+                fail=1
+              elif [ "$rc" -ne 0 ]; then
+                echo "::error::Deploy failed for $name ($path)"
+                echo "**FAILED**" >> "$GITHUB_STEP_SUMMARY"
+                fail=1
+              elif [ -f "$path/jobs.json" ]; then
+                # ADR-0013: the unit owns its jobs' triggers. The stack can't
+                # set them (build-deploy creates the job), so the registered
+                # trigger and timeout are patched here, and only where live
+                # differs. Same deploy identity: Contributor on the app RG.
+                if ! bash ci/units/job-triggers.sh --apply --unit "$path" --markdown "$GITHUB_STEP_SUMMARY" > /dev/null; then
+                  echo "::error::Applying the registered job triggers failed for $name ($path)"
+                  fail=1
+                fi
+              fi
+            else
+              echo "### \`$path\` — skipped" >> "$GITHUB_STEP_SUMMARY"
+              echo "Not on $ALLOWLIST — id-iac-deploy-workloads-nonprod has not been granted this RG yet." >> "$GITHUB_STEP_SUMMARY"
+              echo "::notice::Skipping $name ($path): not yet granted, see $ALLOWLIST"
+            fi
+          done < <(echo "$nonprod_wave" | jq -r '.units[] | [.name, .path, .resourceGroup, .subscriptionId, .command] | @tsv')
+
+          exit "$fail"
+
+  # New-app hand-off, after the deploy (D5: dev only). Reads each newly
+  # onboarded dev unit's stack outputs (its app identity) as id-iac-plan-main,
+  # which the unit's grant made Reader on its group, and writes the values
+  # its app repo's own pipeline needs to this run's summary. pike-platform
+  # never writes to an app repo (Joel, 2026-11-24): the app team sets these
+  # as variables in its repo, whose own CI/CD deploys it.
+  app-outputs:
+    runs-on: ubuntu-latest
+    needs: [plan, deploy]
+    if: needs.plan.outputs.onboard_new_count != '0' && needs.deploy.result == 'success'
+    environment: plan
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: deploy-plan
+      - name: Azure login (OIDC)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_PLAN_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - name: The variables each new dev app's repo needs (summary)
+        env:
+          TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+        run: bash ci/units/onboard-units.sh --outputs onboard.json --tenant "$TENANT_ID" --markdown "$GITHUB_STEP_SUMMARY" > app-variables.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: app-variables
+          path: app-variables.json

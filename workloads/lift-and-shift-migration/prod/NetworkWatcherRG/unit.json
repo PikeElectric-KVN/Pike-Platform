@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "lift-and-shift-migration-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "lift-and-shift-migration-prod-networkwatcherrg",
+  "resourceGroup": "NetworkWatcherRG",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "84bebef4-e2e3-4326-9391-19dff7a96fe2"
+}

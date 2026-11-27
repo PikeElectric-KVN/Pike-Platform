@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "vzw-form3-nonprod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "vzw-form3-nonprod-rg-vzw-form3-uat",
+  "resourceGroup": "rg-vzw-form3-uat",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "nonprod",
+  "subscriptionId": "6ef37ed6-cf59-432c-b8a9-6f404ca5045e"
+}

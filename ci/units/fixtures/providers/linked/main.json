@@ -1,0 +1,27 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "variables": {
+    "$fxv#0": {
+      "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+      "contentVersion": "1.0.0.0",
+      "resources": [
+        { "type": "Microsoft.App/managedEnvironments", "apiVersion": "2024-03-01", "name": "cae-fixture", "location": "eastus2", "properties": {} }
+      ]
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2022-09-01",
+      "name": "from-variable",
+      "properties": { "mode": "Incremental", "expressionEvaluationOptions": { "scope": "Outer" }, "template": "[variables('$fxv#0')]" }
+    },
+    {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2022-09-01",
+      "name": "linked-spec",
+      "properties": { "mode": "Incremental", "templateLink": { "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Resources/templateSpecs/ts/versions/1.0" } }
+    }
+  ]
+}

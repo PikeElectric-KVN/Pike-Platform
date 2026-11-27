@@ -1,0 +1,34 @@
+# Pike golden path: new-service / static-frontend — pre-wired deploy workflow.
+# No Dockerfile, no ACR — static-frontend deploys to Azure Static Web
+# Apps directly (build-deploy/README.md: containerizing static assets
+# would add operational surface for nothing). Fewer placeholder tokens
+# than api-service/worker as a result — see the api-service template's
+# deploy.yml for the token-substitution convention; same rules apply.
+
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  # pike-platform's deploy-units dispatches the first deploy once the app's
+  # Azure identity exists and its dev variables are set (new-app onboarding).
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    uses: PikeElectric/pike-platform/.github/workflows/build-deploy-static-frontend.yml@v2
+    with:
+      app-name: __APP_NAME__
+      environment: __ENVIRONMENT__
+      resource-group: __RESOURCE_GROUP__
+      app-location: /
+      output-location: dist
+      build-command: npm install && npm run build
+      # The Azure identity comes from AZURE_CLIENT_ID, AZURE_TENANT_ID
+      # and AZURE_SUBSCRIPTION_ID, set as variables on the
+      # GitHub environment named in `environment` (the workflow reads
+      # them itself; v2).

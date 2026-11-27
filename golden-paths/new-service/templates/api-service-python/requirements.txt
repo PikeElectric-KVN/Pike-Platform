@@ -1,0 +1,10 @@
+# Pike golden path: new-service / api-service-python (v1.0.0).
+# What the service needs at runtime; the image installs only this file.
+# Direct dependencies, pinned exactly (docs/dependency-version-policy.md,
+# "Libraries in templates"), the same versions as containerize-service
+# python. The Distro pins its own OpenTelemetry packages to one compatible
+# release line.
+azure-monitor-opentelemetry==1.8.11
+azure-identity==1.27.0
+fastapi==0.162.0
+uvicorn==0.54.0

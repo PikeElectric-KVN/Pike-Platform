@@ -1,0 +1,17 @@
+{
+  "_fixture_note": "Shape of the real rg-peng-distribution-playbook what-if: the app's own deploy rewrites the static site's deployedSha tag, so what-if reports it changed after every app release. A real tag change on the same site, and a deployedSha tag on a different resource type, must still be reported.",
+  "status": "Succeeded",
+  "error": null,
+  "changes": [
+    {"resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-fixture/providers/Microsoft.Web/staticSites/stapp-stamped", "changeType": "Modify", "before": {}, "after": {}, "delta": [
+      {"path": "tags.deployedSha", "propertyChangeType": "Modify", "before": "1111111111111111111111111111111111111111", "after": "2222222222222222222222222222222222222222", "children": null}
+    ], "unsupportedReason": null},
+    {"resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-fixture/providers/Microsoft.Web/staticSites/stapp-retagged", "changeType": "Modify", "before": {}, "after": {}, "delta": [
+      {"path": "tags.deployedSha", "propertyChangeType": "Modify", "before": "1111111111111111111111111111111111111111", "after": "2222222222222222222222222222222222222222", "children": null},
+      {"path": "tags.environment", "propertyChangeType": "Modify", "before": "dev", "after": "prod", "children": null}
+    ], "unsupportedReason": null},
+    {"resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-fixture/providers/Microsoft.Web/sites/app-fixture", "changeType": "Modify", "before": {}, "after": {}, "delta": [
+      {"path": "tags.deployedSha", "propertyChangeType": "Modify", "before": "1111111111111111111111111111111111111111", "after": "2222222222222222222222222222222222222222", "children": null}
+    ], "unsupportedReason": null}
+  ]
+}

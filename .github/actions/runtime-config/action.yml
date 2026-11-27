@@ -1,0 +1,77 @@
+name: runtime-config
+description: >-
+  Applies an app's runtime config file (env vars, Key Vault references,
+  for a Container App scale with KEDA rules, for an api-service
+  ingress, and for an Event job its trigger) to a Container App or
+  Container Apps Job. Shared by the
+  Container Apps build-deploy workflows; the logic is in
+  apply-runtime-config.sh, tested by
+  golden-paths/build-deploy/deploy-core.tests.ps1.
+
+# Called from workflows that app repos call, so it's referenced by full
+# name (PikeElectric/pike-platform/.github/actions/runtime-config@<ref>),
+# never ./ (experiment 0002). The release pins <ref> to its own tag.
+#
+# Needs az signed in, with the containerapp extension installed, and the
+# caller's repo checked out (config-file is a path in it). The deploy
+# identity reads the referenced secrets at run time; it has Key Vault
+# Secrets User on the app's vault (app-platform-stack).
+
+inputs:
+  config-file:
+    description: "Path in the caller's repo to the runtime config YAML (maps `env`, `secrets`, `scale` and `ingress`)."
+    required: true
+  app-kind:
+    description: "`containerapp` or `containerapp job`."
+    required: true
+  app-name:
+    description: "The Container App or Job."
+    required: true
+  resource-group:
+    description: "Its resource group."
+    required: true
+  key-vault-name:
+    description: "The app's own Key Vault. Needed only when the file has secrets."
+    required: false
+    default: ""
+  deploy-identity-id:
+    description: "Resource ID of the deploy identity that reads the Key Vault references."
+    required: true
+  platform-bindings:
+    description: "`true` also reads the platform-bindings secret from key-vault-name (plan B0d, modules/platform-bindings) and sets its values as env vars: the Service Bus namespace and entities, the App Insights connection string and AZURE_CLIENT_ID. `false` (the default) reads nothing more."
+    required: false
+    default: "false"
+  http-ingress:
+    description: "`true` when the app has HTTP ingress (api-service), so the file may use an `http` scale rule and `ingress`. Set by the archetype, never by the app."
+    required: false
+    default: "false"
+  trigger-type:
+    description: "A job's trigger-type (`Schedule`, `Manual` or `Event`). With `Event`, the file's `scale` section is the job's event trigger (plan B2); otherwise a job refuses `scale`. Empty (the default) for a Container App."
+    required: false
+    default: ""
+  vars-prefix:
+    description: "The caller's vars-prefix, named in the error when key-vault-name is missing."
+    required: false
+    default: ""
+  environment:
+    description: "The GitHub environment, named in the error when key-vault-name is missing."
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Apply runtime config
+      shell: bash
+      env:
+        CONFIG_FILE: ${{ inputs.config-file }}
+        APP_KIND: ${{ inputs.app-kind }}
+        APP: ${{ inputs.app-name }}
+        RG: ${{ inputs.resource-group }}
+        KEY_VAULT_NAME: ${{ inputs.key-vault-name }}
+        DEPLOY_IDENTITY_ID: ${{ inputs.deploy-identity-id }}
+        PLATFORM_BINDINGS: ${{ inputs.platform-bindings }}
+        HTTP_INGRESS: ${{ inputs.http-ingress }}
+        TRIGGER_TYPE: ${{ inputs.trigger-type }}
+        VARS_PREFIX: ${{ inputs.vars-prefix }}
+        ENVIRONMENT: ${{ inputs.environment }}
+      run: bash "$GITHUB_ACTION_PATH/apply-runtime-config.sh"

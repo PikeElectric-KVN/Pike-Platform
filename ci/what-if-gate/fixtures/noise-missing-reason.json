@@ -1,0 +1,5 @@
+{
+  "entries": [
+    {"resourceType": "Microsoft.Network/virtualNetworks", "pathPattern": "^properties\\.foo$", "reason": ""}
+  ]
+}

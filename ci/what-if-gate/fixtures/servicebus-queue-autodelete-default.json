@@ -1,0 +1,13 @@
+{
+  "_fixture_note": "Service Bus queues whose template leaves autoDeleteOnIdle out (AVM sends null). q-never: the live value is Azure's 'never' (TimeSpan.MaxValue), so nothing changes. q-oneday: live P1D, so leaving it out is a real change back to never.",
+  "status": "Succeeded",
+  "error": null,
+  "changes": [
+    {"resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-fixture/providers/Microsoft.ServiceBus/namespaces/sb-fixture/queues/q-never", "changeType": "Modify", "before": {}, "after": {}, "delta": [
+      {"path": "properties.autoDeleteOnIdle", "propertyChangeType": "Delete", "before": "P10675199DT2H48M5.4775807S", "after": null, "children": null}
+    ], "unsupportedReason": null},
+    {"resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-fixture/providers/Microsoft.ServiceBus/namespaces/sb-fixture/queues/q-oneday", "changeType": "Modify", "before": {}, "after": {}, "delta": [
+      {"path": "properties.autoDeleteOnIdle", "propertyChangeType": "Delete", "before": "P1D", "after": null, "children": null}
+    ], "unsupportedReason": null}
+  ]
+}

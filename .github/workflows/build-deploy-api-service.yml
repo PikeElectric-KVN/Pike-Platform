@@ -1,0 +1,585 @@
+name: build-deploy-api-service
+
+# Reusable workflow for golden-paths/build-deploy/api-service (S6.1).
+# Deploys to Azure Container Apps (the default target — E14, GAPS.md
+# #20), not GitOps: Container Apps' own revision model is the
+# reconciliation mechanism here, per AGENTS.md §2.2 and the E6 backlog
+# note. GitOps (Flux) is reserved for the AKS escalation path only
+# (S6.4, docs/adr/0003-gitops-tool-selection.md).
+#
+# Pushes to Azure Container Registry, not GHCR: Container Apps can pull
+# from ACR using a managed identity (no stored registry credential at
+# all), which GHCR doesn't support for Azure compute — consistent with
+# this platform's "no long-lived secrets by default" posture (see
+# docs/entra-permission-catalog.md). The generic deploy path (not
+# bicep-template-path) reuses the app-platform-stack deploy identity
+# for this (deploy-identity-resource-id input) rather than a fresh
+# system-assigned one — that identity already has AcrPull/AcrPush
+# granted at app-stack deploy time (modules/container-registry/
+# acr-pull-assignment.bicep), which --registry-identity system's own
+# auto-grant convenience doesn't reliably resolve across resource
+# groups (confirmed live, GAPS.md #118).
+#
+# Alerts are not deployed here (v2). The app's alert set (image pull
+# failure, crash-loop, scale-ceiling saturation, per
+# docs/launch-readiness-checklist.md) is created by its pike-platform
+# unit instead, next to the app's identity and Key Vault. In v1 an
+# `alerts` job checked out pike-platform to reach the alert modules, and
+# that checkout fails for every caller: pike-platform is private, and a
+# caller's GITHUB_TOKEN can't read it (GAPS.md #115). See
+# docs/runbooks/container-apps.md for what to do when one fires.
+#
+# Deploys of the same app to the same environment queue rather than
+# overlap (`concurrency` on the deploy job): two at once fail with
+# ContainerAppOperationInProgress.
+#
+# Two deploy modes (GAPS.md #50). The default, generic `az containerapp
+# create/update` path takes its environment variables and Key Vault
+# references from `config-file` (v2): a YAML file in your repo per
+# environment, applied on every deploy. That covers DB connections,
+# API keys and other settings. For anything it can't express, set
+# bicep-template-path/bicep-param-file-path to deploy via your own
+# Bicep template instead (`az deployment group create`) — your template
+# owns all of that wiring, including anything resolved from `existing`
+# resources (a Key Vault URI, a UAMI's client ID). This workflow only
+# overrides your template's `containerImage` param with the image it
+# just built; every other param comes from your `.bicepparam` file.
+#
+# Consuming repos (the calling job must grant at least these
+# permissions; `actions: read` is needed for the SARIF upload):
+#   permissions:
+#     actions: read
+#     contents: read
+#     id-token: write
+#     attestations: write
+#     security-events: write
+#   uses: PikeElectric/pike-platform/.github/workflows/build-deploy-api-service.yml@v2
+#   with:
+#     dockerfile-path: services/my-service/Dockerfile
+#     app-name: my-service
+#     environment: dev
+#     acr-login-server: pikeacr.azurecr.io
+#     container-apps-environment-name: cae-field-services-dev
+#     resource-group: rg-field-services-dev
+#     cost-center: CC-FIELDSERVICES
+#     owner: field-services-team
+#     vars-prefix: MY_SERVICE_   # reads MY_SERVICE_AZURE_CLIENT_ID etc. from the `dev` environment
+
+on:
+  workflow_call:
+    outputs:
+      commit:
+        description: "The commit the deployed image was built from, as its /version reports it (the COMMIT build-arg): this run's SHA for a build, the promoted tag for a promotion. Compare a post-deploy smoke test against this, not github.sha."
+        value: ${{ jobs.build-scan-push.outputs.commit }}
+    inputs:
+      dockerfile-path:
+        required: true
+        type: string
+      context-path:
+        required: false
+        type: string
+        default: "."
+      build-args:
+        description: "Extra Docker build-args, one KEY=VALUE per line. COMMIT (this run's SHA) and BUILD_TIME (UTC ISO-8601) are always passed, so a Dockerfile's `ARG COMMIT` / `ARG BUILD_TIME` get real values; don't repeat them here. NOT FOR SECRETS: build-args are stored in the image's history, readable by anyone who can pull it, and names that look like a secret (…_TOKEN, …_PASSWORD, …_KEY, …) are refused. Put secrets in config-file as Key Vault references instead. Ignored when promoting (source-acr-login-server)."
+        required: false
+        type: string
+        default: ""
+      app-name:
+        required: true
+        type: string
+      environment:
+        required: true
+        type: string
+      cost-center:
+        description: "CostCenter tag on the Container App (e.g. CC-FIELDSERVICES). Tags are applied on create and on every update."
+        required: false
+        type: string
+        default: ""
+      owner:
+        description: "Owner tag on the Container App (a team, not a person)."
+        required: false
+        type: string
+        default: ""
+      acr-login-server:
+        required: true
+        type: string
+      container-apps-environment-name:
+        required: true
+        type: string
+      resource-group:
+        required: true
+        type: string
+      target-port:
+        required: false
+        type: number
+        default: 8080
+      min-replicas:
+        required: false
+        type: number
+        default: 0
+      max-replicas:
+        required: false
+        type: number
+        default: 3
+      cpu:
+        required: false
+        type: string
+        default: "0.5"
+      memory:
+        required: false
+        type: string
+        default: "1Gi"
+      config-file:
+        description: "Path in your repo to this app's runtime config for this environment, e.g. services/my-app/deploy/dev.yaml. YAML with two optional maps: `env` (variable: plain value) and `secrets` (variable: name of a secret in the app's own Key Vault, from app-platform-stack). Applied on every deploy and declarative: variables not in the file are removed from the app. An optional `scale` map (v2.3.0) sets min/max replicas, at most 30, and KEDA rules instead of the min-replicas/max-replicas inputs; `ingress: internal` (v2.4.0) limits the app to callers in its own Container Apps environment (`external` reopens it); see golden-paths/build-deploy/README.md. Empty (the default) leaves the app's variables alone."
+        required: false
+        type: string
+        default: ""
+      key-vault-name:
+        description: "Overrides <vars-prefix>AZURE_KEY_VAULT_NAME: the app's own vault (app-platform-stack's keyVaultName output). Only needed when config-file has secrets."
+        required: false
+        type: string
+        default: ""
+      platform-bindings:
+        description: "true also sets the values in the platform-bindings secret the platform writes into the app's own vault (plan B0d): Service Bus namespace and entities, App Insights connection string, AZURE_CLIENT_ID. Needs config-file, which can't also set those variables. Not with bicep-template-path (the template sets the app's variables). false (the default) leaves config-file as it is."
+        required: false
+        type: boolean
+        default: false
+      tcp-probes:
+        description: "Set TCP startup, readiness and liveness probes on target-port, applied on every deploy. Use it when the app's health endpoints sit behind sign-in, so an HTTP probe can't reach them. Off (the default) leaves the app's probes alone. Container Apps only adds its own default probes to apps made in the portal, so an app deployed here has none unless this is on."
+        required: false
+        type: boolean
+        default: false
+      vars-prefix:
+        description: "Prefix for the GitHub variables this workflow reads when client-id, deploy-identity-resource-id, tenant-id or subscription-id aren't passed, e.g. 'HCM_EXTRACTOR_' reads HCM_EXTRACTOR_AZURE_CLIENT_ID. Set those variables on the GitHub environment named by `environment`, so the same caller works unchanged in dev, qa, uat and prod. Tenant and subscription also fall back to unprefixed AZURE_TENANT_ID / AZURE_SUBSCRIPTION_ID. Empty (the default) reads the unprefixed names, for a repo with one app."
+        required: false
+        type: string
+        default: ""
+      client-id:
+        description: "Overrides <vars-prefix>AZURE_CLIENT_ID."
+        required: false
+        type: string
+        default: ""
+      tenant-id:
+        description: "Overrides <vars-prefix>AZURE_TENANT_ID / AZURE_TENANT_ID."
+        required: false
+        type: string
+        default: ""
+      subscription-id:
+        description: "Overrides <vars-prefix>AZURE_SUBSCRIPTION_ID / AZURE_SUBSCRIPTION_ID."
+        required: false
+        type: string
+        default: ""
+      deploy-identity-resource-id:
+        description: "Full resource ID of the app-platform-stack deploy identity (its deployIdentityId output, not client-id — that's the AAD app ID, this needs the Azure resource ID). Used by the generic (non-bicep-template-path) deploy path to configure registry auth — see that step's own comment for why (GAPS.md #118). Still required even when using bicep-template-path, for input-schema consistency with the other archetypes; that path ignores it."
+        required: false
+        type: string
+        default: ""
+      source-acr-login-server:
+        description: "ADR-0004 promotion mode: set to promote an already-built image from this domain's Non-Prod registry into acr-login-server (Prod) via `az acr import`, instead of building/pushing a new one. Leave empty for a normal build (the default, unchanged behavior)."
+        required: false
+        type: string
+        default: ""
+      source-image-tag:
+        description: "Tag to promote from source-acr-login-server — defaults to this commit's SHA, but a promotion run triggered separately from the original non-prod build may need to name an earlier commit's tag explicitly."
+        required: false
+        type: string
+        default: ""
+      promotion-client-id:
+        description: "Client ID of a distinct OIDC identity scoped to AcrPull on the Non-Prod registry and AcrPush on the Prod registry only (ADR-0004) — required when source-acr-login-server is set. Never the same identity as client-id above, which is scoped to the deploy target's subscription generally, not cross-registry import specifically."
+        required: false
+        type: string
+        default: ""
+      rollout:
+        description: "`single` (the default) keeps one active revision, as before. `canary` (plan B4) deploys the new revision at 0% of traffic, then shifts traffic to it in canary-steps, checking its restarts and 5xx rate after each, and rolls back to the serving revision on a breach. The prod caller template turns it on. Not with bicep-template-path (the template owns the revision mode). See golden-paths/build-deploy/README.md."
+        required: false
+        type: string
+        default: "single"
+      canary-steps:
+        description: "rollout: canary only. Percentages of traffic for the new revision, rising, ending at 100."
+        required: false
+        type: string
+        default: "10,50,100"
+      canary-bake-minutes:
+        description: "rollout: canary only. Minutes at each step before its health check."
+        required: false
+        type: number
+        default: 5
+      canary-max-error-percent:
+        description: "rollout: canary only. Highest share of the new revision's requests that may be 5xx at a step."
+        required: false
+        type: number
+        default: 5
+      canary-max-restarts:
+        description: "rollout: canary only. Most container restarts the new revision may have at a step."
+        required: false
+        type: number
+        default: 0
+      canary-min-requests:
+        description: "rollout: canary only. Requests the new revision needs at a step before its error rate is judged; with fewer, only restarts are checked."
+        required: false
+        type: number
+        default: 20
+      smoke-test-command:
+        description: "rollout: canary only. A command run on the runner against the new revision's label URL (in CANARY_URL) before any traffic moves; a non-zero exit rolls back. EXPECTED_COMMIT holds the commit the canary's /version should report (the workflow's `commit` output). An app with internal ingress isn't reachable from the runner, so leave it empty there."
+        required: false
+        type: string
+        default: ""
+      bicep-template-path:
+        description: "GAPS.md #50 — 'bring your own Bicep' mode. Set this to deploy via `az deployment group create` against your own app.bicep instead of this workflow's generic `az containerapp create/update` (which sets NO environment variables or secrets — fine for a plain stateless service, wrong for anything needing DB connections, Key Vault references, custom JWT/Entra config, etc.). Your template owns its own env-var wiring, including anything resolved from `existing` resources (a Key Vault URI, a UAMI's client ID) — this workflow only overrides the built image on top of whatever your param file sets, it does not know or care what your template's other params are. Leave empty (the default) for the existing generic path — this is additive, not a replacement, and every existing caller is unaffected."
+        required: false
+        type: string
+        default: ""
+      bicep-param-file-path:
+        description: "Your .bicepparam file — required when bicep-template-path is set, ignored otherwise. Your template must expose a `containerImage` param (string) for this workflow to override with the image it just built/promoted; every other param comes from your param file untouched."
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  actions: read
+  contents: read
+  id-token: write
+  attestations: write
+  security-events: write
+
+jobs:
+  build-scan-push:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    outputs:
+      digest: ${{ steps.core.outputs.digest }}
+      image: ${{ steps.core.outputs.image }}
+      commit: ${{ steps.core.outputs.commit }}
+    env:
+      # Inputs win; otherwise the caller's variables, read from this job's
+      # GitHub environment (a calling job can't set `environment:` itself,
+      # GAPS.md #114, so environment-scoped variables only reach here).
+      CLIENT_ID: ${{ inputs.client-id || vars[format('{0}AZURE_CLIENT_ID', inputs.vars-prefix)] }}
+      TENANT_ID: ${{ inputs.tenant-id || vars[format('{0}AZURE_TENANT_ID', inputs.vars-prefix)] || vars.AZURE_TENANT_ID }}
+      SUBSCRIPTION_ID: ${{ inputs.subscription-id || vars[format('{0}AZURE_SUBSCRIPTION_ID', inputs.vars-prefix)] || vars.AZURE_SUBSCRIPTION_ID }}
+      DEPLOY_IDENTITY_ID: ${{ inputs.deploy-identity-resource-id || vars[format('{0}AZURE_DEPLOY_IDENTITY_ID', inputs.vars-prefix)] }}
+    steps:
+      - name: Check the Azure identity is configured
+        run: |
+          missing=""
+          [ -n "$CLIENT_ID" ] || missing="$missing ${{ inputs.vars-prefix }}AZURE_CLIENT_ID"
+          [ -n "$TENANT_ID" ] || missing="$missing AZURE_TENANT_ID"
+          [ -n "$SUBSCRIPTION_ID" ] || missing="$missing AZURE_SUBSCRIPTION_ID"
+          [ -n "$DEPLOY_IDENTITY_ID" ] || missing="$missing ${{ inputs.vars-prefix }}AZURE_DEPLOY_IDENTITY_ID"
+          if [ -n "$missing" ]; then
+            echo "::error::Set these variables on the '${{ inputs.environment }}' GitHub environment (or pass the matching inputs):$missing"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7
+        if: inputs.source-acr-login-server == ''
+
+      # Build, scan and push (or promote) live in the shared composite
+      # action (.github/actions/build-scan-push); this job only supplies
+      # the archetype's inputs.
+      - name: Build, scan and push (or promote)
+        id: core
+        uses: PikeElectric/pike-platform/.github/actions/build-scan-push@main
+        with:
+          acr-login-server: ${{ inputs.acr-login-server }}
+          app-name: ${{ inputs.app-name }}
+          dockerfile-path: ${{ inputs.dockerfile-path }}
+          context-path: ${{ inputs.context-path }}
+          build-args: ${{ inputs.build-args }}
+          client-id: ${{ env.CLIENT_ID }}
+          tenant-id: ${{ env.TENANT_ID }}
+          subscription-id: ${{ env.SUBSCRIPTION_ID }}
+          source-acr-login-server: ${{ inputs.source-acr-login-server }}
+          source-image-tag: ${{ inputs.source-image-tag }}
+          promotion-client-id: ${{ inputs.promotion-client-id }}
+
+  deploy:
+    needs: build-scan-push
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    concurrency:
+      group: pike-deploy-${{ github.repository }}-${{ inputs.app-name }}-${{ inputs.environment }}
+      cancel-in-progress: false
+    env:
+      # Inputs win; otherwise the caller's variables, read from this job's
+      # GitHub environment (a calling job can't set `environment:` itself,
+      # GAPS.md #114, so environment-scoped variables only reach here).
+      CLIENT_ID: ${{ inputs.client-id || vars[format('{0}AZURE_CLIENT_ID', inputs.vars-prefix)] }}
+      TENANT_ID: ${{ inputs.tenant-id || vars[format('{0}AZURE_TENANT_ID', inputs.vars-prefix)] || vars.AZURE_TENANT_ID }}
+      SUBSCRIPTION_ID: ${{ inputs.subscription-id || vars[format('{0}AZURE_SUBSCRIPTION_ID', inputs.vars-prefix)] || vars.AZURE_SUBSCRIPTION_ID }}
+      DEPLOY_IDENTITY_ID: ${{ inputs.deploy-identity-resource-id || vars[format('{0}AZURE_DEPLOY_IDENTITY_ID', inputs.vars-prefix)] }}
+      KEY_VAULT_NAME: ${{ inputs.key-vault-name || vars[format('{0}AZURE_KEY_VAULT_NAME', inputs.vars-prefix)] }}
+    steps:
+      - name: Reject platform-bindings without config-file
+        # Bindings are applied by the runtime-config step, which runs only
+        # with config-file (and no bicep-template-path); without this they'd be skipped silently.
+        if: inputs.platform-bindings && (inputs.config-file == '' || inputs.bicep-template-path != '')
+        run: |
+          echo "::error::platform-bindings needs config-file and no bicep-template-path: the bindings are applied with the runtime config file."
+          exit 1
+
+      - name: Check the Azure identity is configured
+        run: |
+          missing=""
+          [ -n "$CLIENT_ID" ] || missing="$missing ${{ inputs.vars-prefix }}AZURE_CLIENT_ID"
+          [ -n "$TENANT_ID" ] || missing="$missing AZURE_TENANT_ID"
+          [ -n "$SUBSCRIPTION_ID" ] || missing="$missing AZURE_SUBSCRIPTION_ID"
+          [ -n "$DEPLOY_IDENTITY_ID" ] || missing="$missing ${{ inputs.vars-prefix }}AZURE_DEPLOY_IDENTITY_ID"
+          if [ -n "$missing" ]; then
+            echo "::error::Set these variables on the '${{ inputs.environment }}' GitHub environment (or pass the matching inputs):$missing"
+            exit 1
+          fi
+
+      - name: Check rollout (plan B4)
+        env:
+          ROLLOUT: ${{ inputs.rollout }}
+          BICEP: ${{ inputs.bicep-template-path }}
+        run: |
+          case "$ROLLOUT" in
+            single) ;;
+            canary) [ -z "$BICEP" ] || { echo "::error::rollout: canary needs the generic deploy path: with bicep-template-path the template owns the revision mode"; exit 1; } ;;
+            *) echo "::error::rollout must be single or canary, not '$ROLLOUT'"; exit 1 ;;
+          esac
+
+      # Only needed to read a file from the caller's repo: the Bicep
+      # template, or the runtime config file.
+      - uses: actions/checkout@v7
+        if: inputs.bicep-template-path != '' || inputs.config-file != ''
+
+      - name: Read ingress from config-file (plan B3)
+        # A new app is created with the file's `ingress`, so an internal app
+        # is never reachable from outside its environment, even briefly. The
+        # runtime-config step applies it on every deploy and checks the rest
+        # of the file.
+        id: ingress
+        if: inputs.config-file != '' && inputs.bicep-template-path == ''
+        env:
+          CONFIG_FILE: ${{ inputs.config-file }}
+        run: |
+          type=$(ruby -ryaml -e 'd = YAML.safe_load(File.read(ARGV[0])) || {}; puts(d.is_a?(Hash) ? d["ingress"].to_s : "")' "$CONFIG_FILE")
+          case "$type" in
+            internal|external) ;;
+            "") type=external ;;
+            *) echo "::error file=$CONFIG_FILE::ingress: must be internal or external, not '$type'"; exit 1 ;;
+          esac
+          echo "type=$type" >> "$GITHUB_OUTPUT"
+
+      - name: Check replica inputs
+        # The same ceiling as config-file's `scale`
+        # (SCALE_MAX_REPLICAS_CEILING in .github/actions/runtime-config):
+        # without `scale` these inputs are what the app gets (GAPS.md #197).
+        env:
+          MIN: ${{ inputs.min-replicas }}
+          MAX: ${{ inputs.max-replicas }}
+        run: |
+          ceiling=30
+          if [ "$MIN" -lt 0 ] || [ "$MAX" -lt 1 ] || [ "$MAX" -gt "$ceiling" ] || [ "$MIN" -gt "$MAX" ]; then
+            echo "::error::min-replicas ($MIN) and max-replicas ($MAX) must satisfy 0 <= min <= max, 1 <= max <= $ceiling"
+            exit 1
+          fi
+
+      - name: Azure login (OIDC)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ env.CLIENT_ID }}
+          tenant-id: ${{ env.TENANT_ID }}
+          subscription-id: ${{ env.SUBSCRIPTION_ID }}
+
+      - name: Add the Container Apps CLI extension
+        # The steps below use the runner's own az, which installs extensions
+        # on first use only after a prompt it can't show in CI.
+        if: inputs.bicep-template-path == ''
+        run: az extension add --name containerapp --upgrade --only-show-errors --output none
+
+      - name: Revision mode (plan B4)
+        # canary: pins all traffic to the serving revision, so the revisions
+        # this deploy makes start at 0%. single: puts back single revision
+        # mode if a canary run left it multiple; otherwise changes nothing.
+        id: canary-prepare
+        if: inputs.bicep-template-path == ''
+        uses: PikeElectric/pike-platform/.github/actions/canary@main
+        with:
+          mode: ${{ inputs.rollout == 'canary' && 'prepare' || 'single' }}
+          app-name: ${{ inputs.app-name }}
+          resource-group: ${{ inputs.resource-group }}
+
+      - name: Deploy via caller-supplied Bicep template (GAPS.md #50)
+        # For apps that need real env vars/secrets/Key-Vault references
+        # the generic path below has no way to express — your template
+        # owns that wiring entirely, this workflow only overrides the
+        # image on top of your param file.
+        if: inputs.bicep-template-path != ''
+        uses: azure/cli@v3
+        with:
+          inlineScript: |
+            az deployment group create \
+              --resource-group "${{ inputs.resource-group }}" \
+              --template-file "${{ inputs.bicep-template-path }}" \
+              --parameters "${{ inputs.bicep-param-file-path }}" \
+              --parameters containerImage="${{ needs.build-scan-push.outputs.image }}"
+
+      - name: Deploy to Container Apps (create or update, generic path)
+        # Fine for a plain stateless service that only needs an image,
+        # port, and scaling. Sets NO environment variables or secrets;
+        # anything needing those must use bicep-template-path above
+        # instead. Size, scale and port inputs apply on every deploy, not
+        # just the first (v1 ignored them after create).
+        if: inputs.bicep-template-path == ''
+        uses: azure/cli@v3
+        with:
+          inlineScript: |
+            IMAGE="${{ needs.build-scan-push.outputs.image }}"
+            TAGS=(Environment="${{ inputs.environment }}" Application="${{ inputs.app-name }}")
+            [ -n "${{ inputs.cost-center }}" ] && TAGS+=(CostCenter="${{ inputs.cost-center }}")
+            [ -n "${{ inputs.owner }}" ] && TAGS+=(Owner="${{ inputs.owner }}")
+            if az containerapp show --name "${{ inputs.app-name }}" --resource-group "${{ inputs.resource-group }}" &>/dev/null; then
+              az containerapp update \
+                --name "${{ inputs.app-name }}" \
+                --resource-group "${{ inputs.resource-group }}" \
+                --image "$IMAGE" \
+                --min-replicas ${{ inputs.min-replicas }} \
+                --max-replicas ${{ inputs.max-replicas }} \
+                --cpu ${{ inputs.cpu }} \
+                --memory ${{ inputs.memory }} \
+                --tags "${TAGS[@]}"
+              az containerapp ingress update \
+                --name "${{ inputs.app-name }}" \
+                --resource-group "${{ inputs.resource-group }}" \
+                --target-port ${{ inputs.target-port }}
+            else
+              az containerapp create \
+                --name "${{ inputs.app-name }}" \
+                --resource-group "${{ inputs.resource-group }}" \
+                --environment "${{ inputs.container-apps-environment-name }}" \
+                --image "$IMAGE" \
+                --user-assigned "${{ env.DEPLOY_IDENTITY_ID }}" \
+                --registry-server "${{ inputs.acr-login-server }}" \
+                --registry-identity "${{ env.DEPLOY_IDENTITY_ID }}" \
+                --target-port ${{ inputs.target-port }} \
+                --ingress "${{ steps.ingress.outputs.type || 'external' }}" \
+                --min-replicas ${{ inputs.min-replicas }} \
+                --max-replicas ${{ inputs.max-replicas }} \
+                --cpu ${{ inputs.cpu }} \
+                --memory ${{ inputs.memory }} \
+                --tags "${TAGS[@]}"
+            fi
+
+      - name: Attach deploy identity and configure registry auth (generic path, create and update)
+        if: inputs.bicep-template-path == ''
+        uses: azure/cli@v3
+        with:
+          # The create branch above already passes --user-assigned /
+          # --registry-identity so a brand-new app has working registry
+          # auth before Azure's synchronous image-pull validation at
+          # create time (a private ACR otherwise hard-fails
+          # `containerapp create` on first-ever deploy). This step still
+          # runs unconditionally on every deploy -- it's the only thing
+          # that runs at all on the update branch, and it self-heals an
+          # app any prior run left half-configured. See
+          # build-deploy-container-apps-job.yml's identical step
+          # (GAPS.md #118) for why plain --registry-identity system
+          # isn't used instead: it tries to auto-grant AcrPull to a
+          # brand-new system-assigned identity, but silently fails to
+          # resolve a registry living in a different resource group than
+          # the app -- reusing the deploy identity sidesteps this
+          # entirely (already has AcrPull/AcrPush via
+          # modules/container-registry/acr-pull-assignment.bicep, a
+          # platform-level grant, not something this pipeline needs to
+          # create at runtime). Not applied to the bicep-template-path
+          # path -- that template owns its own registry/identity wiring.
+          inlineScript: |
+            az containerapp identity assign \
+              --name "${{ inputs.app-name }}" \
+              --resource-group "${{ inputs.resource-group }}" \
+              --user-assigned "${{ env.DEPLOY_IDENTITY_ID }}"
+            az containerapp registry set \
+              --name "${{ inputs.app-name }}" \
+              --resource-group "${{ inputs.resource-group }}" \
+              --server "${{ inputs.acr-login-server }}" \
+              --identity "${{ env.DEPLOY_IDENTITY_ID }}"
+
+      - name: Apply runtime config (env vars and Key Vault references)
+        # Shared composite action (.github/actions/runtime-config). The
+        # deploy identity reads the referenced secrets at run time; it has
+        # Key Vault Secrets User on the app's vault (app-platform-stack).
+        # The file's optional `scale` (plan B1) replaces the min/max-replicas
+        # inputs and sets KEDA rules that authenticate as that identity.
+        # Its optional `ingress` (plan B3) sets internal or external ingress.
+        if: inputs.config-file != '' && inputs.bicep-template-path == ''
+        uses: PikeElectric/pike-platform/.github/actions/runtime-config@main
+        with:
+          config-file: ${{ inputs.config-file }}
+          app-kind: containerapp
+          app-name: ${{ inputs.app-name }}
+          resource-group: ${{ inputs.resource-group }}
+          key-vault-name: ${{ env.KEY_VAULT_NAME }}
+          deploy-identity-id: ${{ env.DEPLOY_IDENTITY_ID }}
+          platform-bindings: ${{ inputs.platform-bindings }}
+          http-ingress: "true"
+          vars-prefix: ${{ inputs.vars-prefix }}
+          environment: ${{ inputs.environment }}
+
+      - name: Set TCP health probes (generic path)
+        # Patches only the container's probes through ARM: the CLI has no
+        # probe flags, and `containerapp update --yaml` would need the whole
+        # app. Values are within Container Apps' limits (failureThreshold at
+        # most 10): about 100 s to start, out of rotation after about 50 s
+        # of refused connections, restarted after about 30 s. Skipped when the
+        # probes already match, so it doesn't add a revision every deploy.
+        if: inputs.tcp-probes && inputs.bicep-template-path == ''
+        env:
+          APP: ${{ inputs.app-name }}
+          RG: ${{ inputs.resource-group }}
+          PORT: ${{ inputs.target-port }}
+        run: |
+          set -euo pipefail
+          sub=$(az account show --query id -o tsv)
+          url="https://management.azure.com/subscriptions/${sub}/resourceGroups/${RG}/providers/Microsoft.App/containerApps/${APP}?api-version=2024-03-01"
+          want=$(jq -n --argjson port "$PORT" '[
+            {type: "Startup",   tcpSocket: {port: $port}, initialDelaySeconds: 1, periodSeconds: 10, timeoutSeconds: 3, failureThreshold: 10, successThreshold: 1},
+            {type: "Readiness", tcpSocket: {port: $port}, initialDelaySeconds: 3, periodSeconds: 5,  timeoutSeconds: 5, failureThreshold: 10, successThreshold: 1},
+            {type: "Liveness",  tcpSocket: {port: $port}, initialDelaySeconds: 1, periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 3,  successThreshold: 1}
+          ]')
+          tmpl=$(az rest --method get --url "$url" --query properties.template -o json)
+          # Compare only the fields set here; Azure may return extra nulls.
+          if jq -e --argjson want "$want" '
+              [(.containers[0].probes // [])[] | {type, tcpSocket, initialDelaySeconds, periodSeconds, timeoutSeconds, failureThreshold, successThreshold}]
+              | sort_by(.type) == ($want | sort_by(.type))' <<<"$tmpl" >/dev/null; then
+            echo "TCP probes on port $PORT already set."
+            exit 0
+          fi
+          # Drop nulls: in a merge patch, null means delete.
+          body=$(jq --argjson want "$want" '{properties: {template: (.containers[0].probes = $want | del(.revisionSuffix) | with_entries(select(.value != null)))}}' <<<"$tmpl")
+          az rest --method patch --url "$url" --body "$body" --output none
+          for _ in $(seq 1 60); do
+            state=$(az rest --method get --url "$url" --query properties.provisioningState -o tsv)
+            case "$state" in
+              Succeeded) echo "TCP probes set on port $PORT."; echo "TCP probes set on port $PORT." >> "${GITHUB_STEP_SUMMARY:-/dev/null}"; exit 0 ;;
+              Failed|Canceled) echo "::error::setting probes left $APP $state"; exit 1 ;;
+            esac
+            sleep 5
+          done
+          echo "::error::$APP still provisioning 5 minutes after setting probes"
+          exit 1
+
+      - name: Canary rollout (plan B4)
+        # The deploy's last revision is the canary. Traffic moves to it in
+        # canary-steps, each checked for restarts and 5xx; a breach rolls
+        # back to the revision the prepare step pinned and fails the run.
+        if: inputs.rollout == 'canary' && inputs.bicep-template-path == ''
+        uses: PikeElectric/pike-platform/.github/actions/canary@main
+        env:
+          # For smoke-test-command: the commit the canary's /version should
+          # report (the image's COMMIT build-arg, or the promoted tag).
+          EXPECTED_COMMIT: ${{ needs.build-scan-push.outputs.commit }}
+        with:
+          mode: rollout
+          app-name: ${{ inputs.app-name }}
+          resource-group: ${{ inputs.resource-group }}
+          stable: ${{ steps.canary-prepare.outputs.stable }}
+          steps: ${{ inputs.canary-steps }}
+          bake-minutes: ${{ inputs.canary-bake-minutes }}
+          max-error-percent: ${{ inputs.canary-max-error-percent }}
+          max-restarts: ${{ inputs.canary-max-restarts }}
+          min-requests: ${{ inputs.canary-min-requests }}
+          smoke-test-command: ${{ inputs.smoke-test-command }}

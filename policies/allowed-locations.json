@@ -1,0 +1,36 @@
+{
+  "properties": {
+    "displayName": "Pike: restrict resource deployment to approved regions",
+    "description": "Denies deployment outside the approved region list. Update allowedLocations as Pike's footprint grows — this is a parameter, not a code change.",
+    "policyType": "Custom",
+    "mode": "Indexed",
+    "parameters": {
+      "allowedLocations": {
+        "type": "Array",
+        "defaultValue": ["eastus", "eastus2"],
+        "metadata": {
+          "displayName": "Allowed locations",
+          "description": "Azure regions Pike workloads may deploy into.",
+          "strongType": "location"
+        }
+      }
+    },
+    "policyRule": {
+      "if": {
+        "allOf": [
+          {
+            "field": "location",
+            "notIn": "[parameters('allowedLocations')]"
+          },
+          {
+            "field": "location",
+            "notEquals": "global"
+          }
+        ]
+      },
+      "then": {
+        "effect": "deny"
+      }
+    }
+  }
+}

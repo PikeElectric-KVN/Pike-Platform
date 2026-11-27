@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "pike-edw-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "pike-edw-prod-azureapp-auto-alerts-25a7fb-rwitteman-adm-pike-com",
+  "resourceGroup": "azureapp-auto-alerts-25a7fb-rwitteman_adm_pike_com",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "47e828b0-eef6-4f8d-a8df-1078c92062ec"
+}

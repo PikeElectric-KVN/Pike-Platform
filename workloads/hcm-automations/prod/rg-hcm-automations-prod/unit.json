@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "hcm-automations-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "hcm-automations-prod-rg-hcm-automations-prod",
+  "resourceGroup": "rg-hcm-automations-prod",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "844758ea-a053-40b7-a212-dc15a40ab0a8"
+}

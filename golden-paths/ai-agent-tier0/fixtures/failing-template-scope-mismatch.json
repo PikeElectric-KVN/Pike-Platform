@@ -1,0 +1,13 @@
+{
+  "_fixture_note": "Real Bicep compiler error reproduced fresh 2026-09-21 (BACKLOG.md E11/S11.2) by writing a minimal repro file with a resource-group-scoped Bicep file directly declaring a subscription-scoped resource (a role assignment with `scope: subscription()`), then running `az bicep build` against it locally -- no Azure calls needed. This is the same real bug class E10 hit and fixed while building modules/tier0-agent-identity (see BACKLOG.md's 2026-09-17 E10 entry): Bicep requires a nested module with its own targetScope to deploy a resource at a different scope than the calling file's own scope; a direct `scope:` property on the resource itself is not enough.",
+  "repro_file": "targetScope = 'resourceGroup'\n\nparam principalId string\nparam roleDefinitionId string\n\nresource roleAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = {\n  name: guid(principalId, roleDefinitionId)\n  properties: {\n    principalId: principalId\n    roleDefinitionId: roleDefinitionId\n  }\n  scope: subscription()\n}\n",
+  "error": {
+    "code": "BCP139",
+    "message": "A resource's scope must match the scope of the Bicep file for it to be deployable. You must use modules to deploy resources to a different scope.",
+    "file": "main.bicep",
+    "line": 12,
+    "column": 10,
+    "docsUrl": "https://aka.ms/bicep/core-diagnostics#BCP139"
+  },
+  "the_real_fix": "Extract the cross-scope resource into its own nested submodule with its own `targetScope = 'subscription'` (or whatever scope is needed), then invoke it from the calling file with an explicit `scope:` argument on the module call itself, not on the resource. See modules/tier0-agent-identity/subscription-role-assignment.bicep for the real, working pattern this platform actually uses."
+}

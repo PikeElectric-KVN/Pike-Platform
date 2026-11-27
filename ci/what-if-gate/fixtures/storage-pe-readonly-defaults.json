@@ -1,0 +1,78 @@
+{
+  "_fixture_note": "Shape of the real rg-mdm-dev what-if of 2026-11-03, the day stmdmdeveastus2001 was created: Azure echoes defaults AVM can't state (allowPermanentDelete, denyEncryptionScopeOverride, the endpoint's isIPv6EnabledPrivateEndpoint), so what-if shows them removed. A real soft-delete change on another account must still be reported.",
+  "status": "Succeeded",
+  "error": null,
+  "changes": [
+    {
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-fixture/providers/Microsoft.Network/privateEndpoints/pe-stfixture-blob",
+      "changeType": "Modify",
+      "before": {},
+      "after": {},
+      "delta": [
+        {
+          "path": "properties.isIPv6EnabledPrivateEndpoint",
+          "propertyChangeType": "Delete",
+          "before": false,
+          "after": null,
+          "children": null
+        }
+      ],
+      "unsupportedReason": null
+    },
+    {
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-fixture/providers/Microsoft.Storage/storageAccounts/stfixture/blobServices/default",
+      "changeType": "Modify",
+      "before": {},
+      "after": {},
+      "delta": [
+        {
+          "path": "properties.deleteRetentionPolicy.allowPermanentDelete",
+          "propertyChangeType": "Delete",
+          "before": false,
+          "after": null,
+          "children": null
+        }
+      ],
+      "unsupportedReason": null
+    },
+    {
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-fixture/providers/Microsoft.Storage/storageAccounts/stfixture/blobServices/default/containers/exports",
+      "changeType": "Modify",
+      "before": {},
+      "after": {},
+      "delta": [
+        {
+          "path": "properties.defaultEncryptionScope",
+          "propertyChangeType": "Delete",
+          "before": "$account-encryption-key",
+          "after": null,
+          "children": null
+        },
+        {
+          "path": "properties.denyEncryptionScopeOverride",
+          "propertyChangeType": "Delete",
+          "before": false,
+          "after": null,
+          "children": null
+        }
+      ],
+      "unsupportedReason": null
+    },
+    {
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-fixture/providers/Microsoft.Storage/storageAccounts/stother/blobServices/default",
+      "changeType": "Modify",
+      "before": {},
+      "after": {},
+      "delta": [
+        {
+          "path": "properties.deleteRetentionPolicy.enabled",
+          "propertyChangeType": "Delete",
+          "before": true,
+          "after": null,
+          "children": null
+        }
+      ],
+      "unsupportedReason": null
+    }
+  ]
+}

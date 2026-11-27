@@ -1,0 +1,2 @@
+{ "name": "management-groups", "scope": "tenant", "location": "eastus2",
+  "mode": "adoption", "stage": "global", "stack": { "actionOnUnmanage": "detachAll", "denySettingsMode": "none" } }

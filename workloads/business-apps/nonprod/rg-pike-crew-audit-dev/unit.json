@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "business-apps-nonprod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "business-apps-nonprod-rg-pike-crew-audit-dev",
+  "resourceGroup": "rg-pike-crew-audit-dev",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "nonprod",
+  "subscriptionId": "55eb9f42-4a67-4017-a010-8930460a44f8"
+}

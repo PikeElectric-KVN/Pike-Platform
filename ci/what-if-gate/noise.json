@@ -1,0 +1,652 @@
+{
+  "$comment": "Known what-if false positives, dropped before evaluation. Each entry: resourceType (e.g. Microsoft.Network/virtualNetworks), pathPattern (regex over the dotted delta path, e.g. ^properties\\.provisioningState$), reason (required: why this is noise and not a real change, plus where it was observed), and optionally after (the entry then matches only when the template's new value is exactly this JSON value; use it whenever the noise is a default, so a real change to the same property is still reported), and optionally before (likewise the live value, for a property the template leaves out whose live value is Azure's default). Add entries only for noise actually seen on a real what-if, never pre-emptively. Suppressing a real diff is the failure this gate exists to prevent.",
+  "entries": [
+    {
+      "resourceType": "Microsoft.CognitiveServices/accounts",
+      "pathPattern": "^properties\\.(a365LoggingEnabled|a365Status)$",
+      "reason": "Read-only: Azure reports these on an AI Foundry-enabled Cognitive Services account's GET (confirmed via 'az resource show'), but they aren't accepted on PUT and az group export never writes them, so what-if always reports them as a removal. Observed on pbinkley-7333-eastus2-resource (rg-pb-testing) and af-rw-testing (rg-rw-ai), Research and Development adoption, 2026-10-05."
+    },
+    {
+      "resourceType": "Microsoft.CognitiveServices/accounts/projects",
+      "pathPattern": "^properties(\\.(endpoints|internalId|isDefault|agentIdentity(\\..+)?))?$",
+      "reason": "Read-only: an AI Foundry project's GET returns endpoints, internalId and isDefault (confirmed via 'az resource show'), none of which are settable or written by az group export (export writes only description/displayName, or an empty properties object when neither is set). When a project has no description/displayName, export writes properties: {} and what-if reports the whole properties object as one Delete (path 'properties') instead of itemizing the three fields, hence the bare 'properties' alternative alongside the itemized one. Observed on pbinkley-7333-eastus2 (rg-pb-testing, empty properties, whole-object delta) and proj-default (rg-rw-ai, has description/displayName, itemized delta), Research and Development adoption, 2026-10-05. Widened 2026-10-06 adopting PikeAiCostP1 (rg-AiCostRg, Ayan Mullick Sandbox): the project has an associated agent blueprint, and the GET additionally returns a server-assigned 'agentIdentity' object (agentIdentityBlueprintId/agentIdentityBlueprintObjectId/agentIdentityId) confirmed via 'az resource show' with the project's own 2026-05-15-preview api-version; az group export never writes it (same read-only, GET-only shape as the other three fields here), and what-if reported it as a whole-object property-removal."
+    },
+    {
+      "resourceType": "Microsoft.Network/virtualNetworks",
+      "pathPattern": "^properties\\.virtualNetworkPeerings\\.[0-9]+\\.properties\\.remoteGateways$",
+      "reason": "Read-only: Azure computes remoteGateways from the remote VNet's gateways (here the hub ExpressRoute gateway) when useRemoteGateways is set. It can't be set in a template, and az group export omits it, so what-if reports it as a removal. Observed on vnet-fieldservices-nonprod-eastus2-001 and vnet-piketrack-ext, Field Services - Non-Prod adoption, 2026-09-27."
+    },
+    {
+      "resourceType": "Microsoft.Network/virtualNetworks",
+      "pathPattern": "^properties\\.virtualNetworkPeerings\\.[0-9]+\\.properties\\.remoteVirtualNetwork\\.resourceGroup$",
+      "reason": "Derived: what-if expands remoteVirtualNetwork.id and reports its resource group as a new property, but it isn't stored on the peering. Observed on the same two VNets, 2026-09-27."
+    },
+    {
+      "resourceType": "Microsoft.Network/virtualNetworks",
+      "pathPattern": "^properties\\.virtualNetworkPeerings\\.[0-9]+\\.properties\\.(peerCompleteVnets|peeringSyncLevel|remoteAddressSpace|remoteVirtualNetworkAddressSpace)$",
+      "reason": "Read-only: Azure computes these on a peering once it syncs (peerCompleteVnets/peeringSyncLevel reflect sync state, remoteAddressSpace/remoteVirtualNetworkAddressSpace mirror the remote VNet's own address space) -- none are settable in a template, and az group export omits all four. Observed on vnet-mdm-dev-eastus2-001's peer-to-hub peering (MDM-Platform-Design.md §11 PR3, modules/network's hub-peering support), 2026-10-19."
+    },
+    {
+      "resourceType": "Microsoft.Network/virtualNetworks/virtualNetworkPeerings",
+      "pathPattern": "^properties\\.(peerCompleteVnets|peeringSyncLevel|remoteAddressSpace|remoteVirtualNetworkAddressSpace)$",
+      "reason": "Same as the Microsoft.Network/virtualNetworks entry above -- the hub side's reciprocal peering is exported as a standalone virtualNetworkPeerings sub-resource (cross-subscription, Shared Services), not nested under its parent VNet, so the same four read-only fields need their own entry for this resource type. Observed on vnet-hub's peer-vnet-hub-vnet-mdm-dev-eastus2-001 peering, 2026-10-19."
+    },
+    {
+      "resourceType": "Microsoft.ContainerRegistry/registries",
+      "pathPattern": "^properties\\.(encryption|roleAssignmentMode)$",
+      "reason": "Read-only/server-defaulted: a registry's GET returns encryption (default status, no customer-managed key configured) and roleAssignmentMode even when neither was set on create; az group export omits both since they weren't explicitly configured. Observed on crmdmnonprodeastus2001, MDM-Platform-Design.md §11 PR3, 2026-10-19."
+    },
+    {
+      "resourceType": "Microsoft.Network/virtualNetworks",
+      "pathPattern": "^properties\\.subnets\\.[0-9]+\\.properties\\.delegations$",
+      "reason": "Representation mismatch, not a real diff: modules/network's subnet delegation param is a single service-name string, but Azure stores/returns delegations as an array of named delegation objects on the live subnet -- what-if's structural comparison between the template's own subnets array and the live resource reports the array-shaped field as a removal rather than recognizing it as the same delegation. Confirmed via a real az deployment group create that succeeded cleanly with the delegation intact (rg-mdm-shared, snet-cae-dev/qa/uat all delegated to Microsoft.App/environments). Observed 2026-10-20."
+    },
+    {
+      "resourceType": "Microsoft.Network/virtualNetworks/subnets",
+      "pathPattern": "^properties\\.delegations$",
+      "reason": "Same representation mismatch as the Microsoft.Network/virtualNetworks entry above, for the standalone subnets sub-resource shape. Observed on snet-cae-dev/qa/uat, 2026-10-20."
+    },
+    {
+      "resourceType": "Microsoft.Insights/components",
+      "pathPattern": "^properties\\.(Flow_Type|Request_Source)$",
+      "reason": "Write-only: Application Insights accepts Flow_Type and Request_Source on create but never returns them on GET, so what-if always reports them as new. Observed on appi-pike-photo-dev, Field Services - Non-Prod adoption, 2026-09-28."
+    },
+    {
+      "resourceType": "Microsoft.Web/sites",
+      "pathPattern": "^properties\\.siteConfig\\.(localMySqlEnabled|netFrameworkVersion)$",
+      "reason": "Not returned: a site's GET returns only part of siteConfig (the full config lives on the sites/config 'web' resource, which the unit declares separately), so these exported fields always show as new. Observed on func-pike-photo-dev-ddwry3atdk5ps, 2026-09-28."
+    },
+    {
+      "resourceType": "Microsoft.Cdn/profiles/originGroups/origins",
+      "pathPattern": "^properties\\.sharedPrivateLinkResource\\.privateLink\\.resourceGroup$",
+      "reason": "Derived: what-if expands the origin's privateLink.id and reports its resource group as a new property; it isn't stored. Same pattern as the VNet peering entry. Observed on og-pike-photo-prod-origin, Field Services - Prod adoption, 2026-09-28."
+    },
+    {
+      "resourceType": "Microsoft.DesktopVirtualization/scalingPlans",
+      "pathPattern": "^properties\\.(name|systemData)$",
+      "reason": "Server-side state: Azure returns name and systemData inside a scaling plan's properties; neither is settable and az group export omits both. Observed on all 9 Vendor VDI subscriptions, 2026-09-28."
+    },
+    {
+      "resourceType": "Microsoft.DesktopVirtualization/applicationGroups",
+      "pathPattern": "^properties\\.deploymentScope$",
+      "reason": "Read-only: returned by Azure on application groups, not settable, and omitted by export. Observed across Vendor VDI, 2026-09-28."
+    },
+    {
+      "resourceType": "Microsoft.Network/natGateways",
+      "pathPattern": "^properties\\.scope$",
+      "reason": "Read-only: Azure reports a NAT gateway's scope; it isn't settable and export omits it. Observed on all 12 Vendor VDI NAT gateways, 2026-09-28."
+    },
+    {
+      "resourceType": "Microsoft.Network/privateEndpoints/privateDnsZoneGroups",
+      "pathPattern": "^properties\\.privateDnsZoneConfigs\\.[0-9]+\\.(id|etag|type|properties\\.provisioningState)$",
+      "reason": "Server-assigned: each DNS zone config carries id, etag, type and provisioningState; only name and privateDnsZoneId are settable, and export writes only those. Observed across Vendor VDI, 2026-09-28."
+    },
+    {
+      "resourceType": "Microsoft.DesktopVirtualization/scalingPlans/personalSchedules",
+      "pathPattern": "^properties\\.(name|systemData)$",
+      "reason": "Same read-only state as the parent scaling plan, on its personalSchedules child; noise entries match the exact resource type, so the child needs its own. Observed on 9 Vendor VDI scaling plans, 2026-09-28."
+    },
+    {
+      "resourceType": "*",
+      "pathPattern": "(^|\\.)resourceGroup$",
+      "reason": "Derived: what-if expands a resource id reference and reports its .resourceGroup as a new property, though it isn't stored on the resource. Seen on VNet peerings, Front Door origins, NIC ipConfigurations, private endpoints and SQL servers, so it is matched on any type rather than adding one entry per type. 2026-09-28."
+    },
+    {
+      "resourceType": "*",
+      "pathPattern": "^tags\\.hidden-link: /app-insights-resource-id$",
+      "reason": "Azure-managed, not human tagging: Application Insights auto-manages this tag on any resource it links to (App Service sites, Function Apps, etc.), and it flips on and off on its own schedule rather than on deploy -- confirmed on func-hcm-automations-prod, where the tag appeared and disappeared within the same day with no deploy in between (see GAPS.md item 22's note on auto-generated tag noise, 'hidden-link:... from App Service internals'). Matched on any resource type rather than one entry per type. 2026-10-07."
+    },
+    {
+      "resourceType": "Microsoft.Network/networkInterfaces",
+      "pathPattern": "^properties\\.allowPort25Out$",
+      "reason": "Read-only: Azure reports whether outbound port 25 is permitted for the subscription; it isn't settable and export omits it. Business Applications adoption, 2026-09-28."
+    },
+    {
+      "resourceType": "Microsoft.Network/bastionHosts",
+      "pathPattern": "^properties\\.(publicUri|dnsName)$",
+      "reason": "Server-assigned: a bastion host's public URI and DNS name are allocated by Azure. 2026-09-28."
+    },
+    {
+      "resourceType": "Microsoft.Logic/workflows",
+      "pathPattern": "^properties\\.(endpointsConfiguration|accessEndpoint|version|createdTime|changedTime)$",
+      "reason": "Server-reported: a Logic App's access endpoints, version and timestamps are assigned by Azure. 2026-09-28."
+    },
+    {
+      "resourceType": "Microsoft.OperationsManagement/solutions",
+      "pathPattern": "^properties\\.(creationTime|lastModifiedTime|provisioningState)$",
+      "reason": "Server-reported timestamps and state on a monitoring solution. 2026-09-28."
+    },
+    {
+      "resourceType": "Microsoft.Network/virtualNetworks",
+      "pathPattern": "^properties\\.subnets\\.[0-9]+\\.properties\\.defaultOutboundAccess$",
+      "reason": "Azure default: subnets report defaultOutboundAccess even when it was never set, and export omits it. 2026-09-28."
+    },
+    {
+      "resourceType": "Microsoft.Network/loadBalancers",
+      "pathPattern": "^properties\\.backendAddressPools\\.[0-9]+\\.properties\\.loadBalancerBackendAddresses\\.[0-9]+\\.(etag|id|type|properties)$",
+      "reason": "Server-assigned: backend addresses are populated by Azure from the attached NICs, with their own ids and etags. 2026-09-28."
+    },
+    {
+      "resourceType": "Microsoft.Web/staticSites/customDomains",
+      "pathPattern": "^properties$",
+      "reason": "A static site custom domain has no settable properties: the domain is the resource name, and everything Azure returns (validation status, createdOn, error detail) is read-only, so export writes none. 2026-09-28."
+    },
+    {
+      "resourceType": "Microsoft.Web/staticSites",
+      "pathPattern": "^properties\\.stableInboundIP$",
+      "reason": "Server-assigned: the stable inbound IP is allocated by Azure to the static site, not requested by the caller, so export never writes it. The site's real settable config (deploymentAuthPolicy, trafficSplitting) is in code instead. 2026-09-28."
+    },
+    {
+      "resourceType": "Microsoft.App/containerApps",
+      "pathPattern": "^properties\\.template\\.containers\\.[0-9]+\\.image$",
+      "reason": "Pipeline-owned: a container app's image tag is the output of that app's own build/deploy pipeline, not platform configuration, so it moves every time the app ships and an adopted unit goes stale immediately. WARNING: this suppression is only safe while the unit is mode: adoption and therefore never deploys. Before any containerApps unit is switched to mode: managed, its image must be parameterised or that deploy will roll the app back to the exported tag. GAPS #68. 2026-09-28."
+    },
+    {
+      "resourceType": "Microsoft.DBforPostgreSQL/flexibleServers",
+      "pathPattern": "^properties\\.fipsMode$",
+      "reason": "Server-reported and null when FIPS mode is not configured, which is the case on every Pike server seen so far. az group export omits it, so what-if reports removing a property that holds no value -- deploying would change nothing. Observed on dotkonnekt-pike-postgres-dev and -uat, 2026-09-29."
+    },
+    {
+      "resourceType": "Microsoft.DBforPostgreSQL/flexibleServers",
+      "pathPattern": "^properties\\.dataEncryption$",
+      "reason": "Server-reported when no customer-managed key is set: Azure returns dataEncryption {type: SystemManaged} with every key field null, and the AVM module sends null unless customerManagedKey is given (modules/postgresql-flexible-server never gives one). What-if reports removing it, but deploying changes nothing. Matches only the whole object's removal, so adding or changing a key is still reported. Observed on psql-mdm-dev-eastus2-001 (rg-mdm-dev), 2026-10-31."
+    },
+    {
+      "resourceType": "Microsoft.DBforPostgreSQL/flexibleServers",
+      "pathPattern": "^properties\\.replica$",
+      "reason": "Server-reported replication state of a server with no replicas: Azure returns replica {role: Primary, capacity: 5}, and the AVM module sends null unless replica is given (modules/postgresql-flexible-server never gives one). What-if reports removing it, but deploying changes nothing. Matches only the whole object's removal. Observed on psql-mdm-dev-eastus2-001 (rg-mdm-dev), 2026-10-31."
+    },
+    {
+      "resourceType": "Microsoft.Storage/storageAccounts/fileServices/shares",
+      "pathPattern": "^properties\\.(metadata|signedIdentifiers|accessTier|enabledProtocols)$",
+      "reason": "Service-managed or fabricated by the export, not operator configuration. metadata carries Azure File Sync's SyncSignature and signedIdentifiers its GhostedRecall policy, both written by the sync service. accessTier and enabledProtocols are a different problem: az group export writes BOTH on every share, while each live share has only one set and null for the other -- so the template would set something that is not set today. Seen on 21 shares across EDW and Boomi, 2026-09-29, after 2 on Telecom. The scaffolder cannot tell a fabricated value from a real one because it sees only the export, never live state (GAPS #74). WARNING: accessTier is billable and signedIdentifiers are stored access policies. This is safe only while the unit is mode: adoption and never deploys. Before any unit holding file shares moves to mode: managed, check each share's accessTier, enabledProtocols and access policies against live and declare the real values. GAPS #71."
+    },
+    {
+      "resourceType": "Microsoft.Web/sites",
+      "pathPattern": "^properties\\.(adminEnabled|afdEnabled|antivirusScanEnabled|blockPathTraversal|clusteringEnabled|customAppPoolIdentityAdminState|customAppPoolIdentityTenantState|deploymentId|elasticWebAppScaleLimit|eligibleLogCategories|fileChangeAuditEnabled|ftpUsername|ftpsHostName|functionsRuntimeAdminIsolationEnabled|homeStamp|inFlightFeatures|inboundIpv6Address|jA4Forwarding|kind|maintenanceEnabled|name|outboundIpv6Addresses|platformVersion|possibleInboundIpAddresses|possibleInboundIpv6Addresses|possibleOutboundIpv6Addresses|selfLink|siteAuthEnabled|siteAuthSettings|siteDisabledReason|sitePrivateLinkHostEnabled|siteProperties|siteScopedCertificatesEnabled|storageRecoveryDefaultState|storageType|useQueryStringAffinity|webSpace)$",
+      "reason": "App Service control-plane bookkeeping, not operator configuration: stamp and deployment identifiers (homeStamp, deploymentId, webSpace, selfLink, platformVersion), server-assigned addressing (ftpUsername, ftpsHostName, inbound/outbound IPs, possible* address pools), and platform feature flags (inFlightFeatures, eligibleLogCategories, antivirusScanEnabled and similar). az group export writes none of them and none can be set from a template. Enumerated deliberately rather than wildcarded, so a property Azure adds later still surfaces as a finding instead of being silently hidden. Observed on createworkorders and its DEV slot, EDW, 2026-09-29. Note siteAuthEnabled/siteAuthSettings are legacy read-only echoes of the config/authsettings child resource, which is where App Service auth is actually configured -- they are included here on that basis."
+    },
+    {
+      "resourceType": "Microsoft.Web/sites",
+      "pathPattern": "^properties\\.(hostNameSslStates\\.[0-9]+\\.ipBasedSslState|outboundVnetRouting\\.managedIdentityTraffic|siteConfig\\.(clusteringEnabled|localMySqlEnabled))$",
+      "reason": "App Service control-plane bookkeeping, not operator configuration: stamp and deployment identifiers (homeStamp, deploymentId, webSpace, selfLink, platformVersion), server-assigned addressing (ftpUsername, ftpsHostName, inbound/outbound IPs, possible* address pools), and platform feature flags (inFlightFeatures, eligibleLogCategories, antivirusScanEnabled and similar). az group export writes none of them and none can be set from a template. Enumerated deliberately rather than wildcarded, so a property Azure adds later still surfaces as a finding instead of being silently hidden. Observed on createworkorders and its DEV slot, EDW, 2026-09-29. Note siteAuthEnabled/siteAuthSettings are legacy read-only echoes of the config/authsettings child resource, which is where App Service auth is actually configured -- they are included here on that basis. This entry covers the nested paths."
+    },
+    {
+      "resourceType": "Microsoft.Web/sites/slots",
+      "pathPattern": "^properties\\.(adminEnabled|afdEnabled|antivirusScanEnabled|blockPathTraversal|clusteringEnabled|customAppPoolIdentityAdminState|customAppPoolIdentityTenantState|deploymentId|elasticWebAppScaleLimit|eligibleLogCategories|fileChangeAuditEnabled|ftpUsername|ftpsHostName|functionsRuntimeAdminIsolationEnabled|homeStamp|inFlightFeatures|inboundIpv6Address|jA4Forwarding|kind|maintenanceEnabled|name|outboundIpv6Addresses|platformVersion|possibleInboundIpAddresses|possibleInboundIpv6Addresses|possibleOutboundIpv6Addresses|selfLink|siteAuthEnabled|siteAuthSettings|siteDisabledReason|sitePrivateLinkHostEnabled|siteProperties|siteScopedCertificatesEnabled|storageRecoveryDefaultState|storageType|useQueryStringAffinity|webSpace)$",
+      "reason": "The same App Service control-plane bookkeeping as the parent site, on a deployment slot. A slot is a full site resource and reports the identical platform properties. Observed on the createworkorders DEV slot, EDW, 2026-09-29."
+    },
+    {
+      "resourceType": "Microsoft.Web/sites/slots",
+      "pathPattern": "^properties\\.(hostNameSslStates\\.[0-9]+\\.ipBasedSslState|outboundVnetRouting\\.managedIdentityTraffic|siteConfig\\.(clusteringEnabled|localMySqlEnabled))$",
+      "reason": "Nested App Service control-plane bookkeeping on a deployment slot, matching the parent site entry."
+    },
+    {
+      "resourceType": "Microsoft.OperationalInsights/workspaces",
+      "pathPattern": "^properties\\.schema\\.(isTroubleshootingAllowed|isLakeAllowed)$",
+      "reason": "Server-reported capability flags describing what the workspace schema supports, not settings anybody chooses. az group export omits them. Observed on 15 workspaces across EDW and Boomi, 2026-09-29."
+    },
+    {
+      "resourceType": "Microsoft.Network/virtualNetworkGateways",
+      "pathPattern": "^properties\\.(zones|vpnStack|publicIpAddresses|packetCaptureDiagnosticState|isMigratedLegacySKU|isMigrateToCSES|blockUpgradeOfMigratedLegacyGateways|ipConfigurations\\.[0-9]+\\.type)$",
+      "reason": "Server-reported gateway state: the zones Azure placed it in, the VPN stack generation it runs, the public IPs it resolved from its ipConfigurations, live packet-capture state, and the legacy-SKU migration flags Azure maintains during its own gateway migrations. None are settable from a template and export writes none of them. The gateway's real configuration (sku, gatewayType, vpnType, activeActive, enableBgp, ipConfigurations subnet/publicIPAddress references) still diffs normally. Observed on EDW gateways, 2026-09-29."
+    },
+    {
+      "resourceType": "Microsoft.Network/connections",
+      "pathPattern": "^properties\\.packetCaptureDiagnosticState$",
+      "reason": "Live packet-capture state on a VPN connection -- whether a capture is running right now. Runtime state, not configuration. Observed on 4 EDW connections, 2026-09-29."
+    },
+    {
+      "resourceType": "Microsoft.BotService/botServices",
+      "pathPattern": "^properties\\.(publicNetworkAccess|isAzureBotCreatedInMcsByAbs|properties\\.sites\\.[0-9]+\\.isWebChatSpeechEnabled)$",
+      "reason": "Server-reported on the bot service: publicNetworkAccess reads null on every Pike bot rather than being configured, isAzureBotCreatedInMcsByAbs records how Azure created the bot, and isWebChatSpeechEnabled is a per-site channel capability flag. Export omits all three, so what-if reports removing properties that hold no chosen value. Observed on pikebotagent, 2026-09-29."
+    },
+    {
+      "resourceType": "Microsoft.Storage/storageAccounts",
+      "pathPattern": "^properties\\.metadata$",
+      "reason": "Reported as present but empty on the storage account itself (distinct from file-share metadata, which Azure File Sync writes). Export omits it, so what-if reports removing a property with no value. Observed on hdinsightstorage and one other, 2026-09-29."
+    },
+    {
+      "resourceType": "Microsoft.OperationalInsights/workspaces/tables",
+      "pathPattern": "^properties\\.schema\\.(isTroubleshootingAllowed|isLakeAllowed)$",
+      "reason": "Server-reported capability flags on a custom log table's schema, describing what the table supports rather than anything anybody chose. Curation keeps custom *_CL tables because they are real configuration; these two flags on them are not. Observed on 15 Boomi and EDW tables, 2026-09-29."
+    },
+    {
+      "resourceType": "Microsoft.Web/sites/config",
+      "pathPattern": "^properties\\.(antivirusScanEnabled|clusteringEnabled|customAppPoolIdentityAdminState|customAppPoolIdentityTenantState|elasticWebAppScaleLimit|fileChangeAuditEnabled|siteAuthEnabled|siteAuthSettings|sitePrivateLinkHostEnabled|storageType)$",
+      "reason": "App Service control-plane bookkeeping on the site's config child: antivirus and file-audit toggles, app-pool identity states, legacy siteAuth echoes of the config/authsettings resource, and internal storage/scale limits. Export writes none of them and none can be set from a template."
+    },
+    {
+      "resourceType": "Microsoft.Web/sites/slots/config",
+      "pathPattern": "^properties\\.(antivirusScanEnabled|clusteringEnabled|customAppPoolIdentityAdminState|customAppPoolIdentityTenantState|elasticWebAppScaleLimit|fileChangeAuditEnabled|siteAuthEnabled|siteAuthSettings|sitePrivateLinkHostEnabled|storageType)$",
+      "reason": "The same App Service control-plane bookkeeping on a deployment slot's config child. Observed on the createworkorders DEV slot, EDW, 2026-09-29."
+    },
+    {
+      "resourceType": "Microsoft.MachineLearningServices/workspaces",
+      "pathPattern": "^properties\\.(allowRoleAssignmentOnRG|creationTime|EnableSoftwareBillOfMaterials|managedNetwork\\.defaultOutboundAccess|networkAcls|sdkTelemetryAppInsightsKey|softDeleteEnabled)$",
+      "reason": "Server-reported on an Azure ML workspace: when it was created, the SDK telemetry key Azure generated, soft-delete and SBOM state, and managed-network defaults Azure fills in. Export writes none of them. The workspace's real configuration (friendlyName, storageAccount, keyVault, applicationInsights, publicNetworkAccess) still diffs normally. Observed on azure-ml-d365, 2026-09-29."
+    },
+    {
+      "resourceType": "Microsoft.BotService/botServices/channels",
+      "pathPattern": "^properties\\.properties\\.sites\\.[0-9]+\\.isWebChatSpeechEnabled$",
+      "reason": "A per-site channel capability flag Azure reports on a bot channel, not a setting chosen at deploy time. Export omits it. Observed on pikebotagent's channels, 2026-09-29."
+    },
+    {
+      "resourceType": "Microsoft.Storage/storageAccounts/blobServices/containers",
+      "pathPattern": "^properties\\.metadata$",
+      "reason": "Reported as present but empty on the container. Export omits it, so what-if reports removing a property that holds no value. Observed on 2 EDW containers, 2026-09-29."
+    },
+    {
+      "resourceType": "Microsoft.Web/sites/siteextensions",
+      "pathPattern": "^properties$",
+      "reason": "A site extension has no settable properties: everything Azure returns (version, installed state, provisioning state) describes the installed extension rather than configuring it, and export writes none of it."
+    },
+    {
+      "resourceType": "Microsoft.ServiceBus/namespaces",
+      "pathPattern": "^properties\\.geoDataReplication\\.locations\\.[0-9]+\\.replicaState$",
+      "reason": "Live replication state of a Service Bus geo-replica -- whether that replica is currently in sync. Runtime state, not configuration; the replica's location and role still diff normally. Observed on one EDW namespace, 2026-09-29."
+    },
+    {
+      "resourceType": "Microsoft.Web/sites/slots",
+      "pathPattern": "^properties\\.siteConfig\\.netFrameworkVersion$",
+      "reason": "ARM applies its own default when the template omits this. The live slot has no netFrameworkVersion set and the export writes none, yet what-if reports Create null -> v4.6, because that is the value ARM would fill in. The template cannot avoid it: omitting the property triggers the default and specifying it sets the value explicitly. Distinct from the export-fabrication cases -- here the export is faithful and ARM supplies the difference. Observed on the createworkorders DEV slot, EDW, 2026-09-29."
+    },
+    {
+      "resourceType": "Microsoft.Storage/storageAccounts/fileServices/shares",
+      "pathPattern": "^properties\\.(metadata|signedIdentifiers)$",
+      "reason": "Service-managed by Azure File Sync, not operator configuration: metadata carries AFS's SyncSignature blob and signedIdentifiers carries its GhostedRecall access policy. Both are written by the sync service and change as it runs, so an export never contains them and no template could hold them steady. Observed on sapiketelecomfiles9f9918 (Telecom Engineering), 2026-09-29. WARNING: signedIdentifiers are stored access policies. On a share where somebody created one by hand this suppression would hide a real removal, and on a mode: managed unit a deploy would drop it. Adoption units never deploy, so this is safe today -- see GAPS #71 before switching any unit holding file shares to managed."
+    },
+    {
+      "resourceType": "Microsoft.Web/connections",
+      "pathPattern": "^properties\\.(createdTime|changedTime|statuses|testLinks)$",
+      "reason": "Server-reported runtime state on a Logic Apps API connection: when it was created and last changed, whether it is currently Ready/Connected/Error, and the URLs for testing it. az group export writes them, but they are not settable and they change as the connection is used -- one Sentinel connection was already in Error state at adoption. The connection's real configuration (api, displayName, customParameterValues, nonSecretParameterValues) still diffs normally. Observed across EDW and Boomi, 2026-09-29."
+    },
+    {
+      "resourceType": "Microsoft.Network/loadBalancers",
+      "pathPattern": "^properties\\.(loadBalancingRules|inboundNatPools)\\.[0-9]+\\.properties\\.(allowBackendPortConflict|disableConnectionTracking|enableDestinationServiceEndpoint)$",
+      "reason": "Read-only: ARM stamps these three flags onto every load balancing rule and inbound NAT pool with their default (false), and az group export omits them, so what-if reports each as a removal. They are not settable per-rule in a template. Observed on the SCCM CMG scale set load balancer, IT Infrastructure adoption, 2026-09-30."
+    },
+    {
+      "resourceType": "Microsoft.Automation/automationAccounts",
+      "pathPattern": "^properties\\.RuntimeConfiguration$",
+      "reason": "Server-reported: the Automation service returns the account's available runtime configuration (PowerShell and Python versions it offers). It describes the service, not the account, and cannot be set in a template. Observed on Intune-iOS-App-ExpirationAlerts, IT Infrastructure adoption, 2026-09-30."
+    },
+    {
+      "resourceType": "Microsoft.Automation/automationAccounts",
+      "pathPattern": "^properties\\.encryption$",
+      "reason": "ARM default: an account with no customer-managed key reports encryption {keySource: Microsoft.Automation, identity: {userAssignedIdentity: null}}, which is the platform-managed default, and the export omits it. Verified against live rather than assumed. This suppression is only correct while these accounts use platform-managed keys -- if one is moved to a customer-managed key, that is real configuration and must be declared in code, so this entry must be revisited before switching these units to mode: managed. IT Infrastructure adoption, 2026-09-30."
+    },
+    {
+      "resourceType": "Microsoft.Network/networkWatchers/packetCaptures",
+      "pathPattern": "^properties\\.(captureMode|queryPacketCaptureLastOperationId)$",
+      "reason": "Server-reported: captureMode carries the service default and queryPacketCaptureLastOperationId is the id of the last operation run against the capture -- runtime state, not configuration. The export omits both. Observed in NetworkWatcherRG, IT Infrastructure adoption, 2026-09-30."
+    },
+    {
+      "resourceType": "Microsoft.Maintenance/maintenanceConfigurations",
+      "pathPattern": "^properties\\.configurationType$",
+      "reason": "ARM default: the service fills configurationType from the configuration's scope and the export omits it, so what-if reports a removal. Observed in rg-arc-updatemanager, IT Infrastructure adoption, 2026-09-30."
+    },
+    {
+      "resourceType": "Microsoft.Web/staticSites",
+      "pathPattern": "^properties\\.(deploymentAuthPolicy|trafficSplitting)$",
+      "reason": "ARM default: a static web app reports deploymentAuthPolicy and an empty trafficSplitting (no staging environments configured) which the export omits. Observed on the MFA how-to static app, IT Infrastructure adoption, 2026-09-30."
+    },
+    {
+      "resourceType": "Microsoft.Network/firewallPolicies/ruleCollectionGroups",
+      "pathPattern": "^properties\\.ruleCollections\\.[0-9]+\\.rules\\.[0-9]+\\.ipv6Rule$",
+      "reason": "ARM default: the firewall policy service stamps ipv6Rule onto every rule in every collection and the export omits it, so what-if reports one removal per rule -- 275 of them on the hub policy alone. Not settable per rule in a template. Observed on rg-hub-network, Shared Services adoption, 2026-09-30."
+    },
+    {
+      "resourceType": "Microsoft.Network/expressRouteCircuits",
+      "pathPattern": "^properties\\.(allowGlobalReach|getExpressRouteLinkFailoverAllTestsOperationId)$",
+      "reason": "ARM default and runtime state: allowGlobalReach comes back false on a circuit that has not enabled Global Reach (verified against live on er-flex-atl3 and er-flex-clt4 rather than assumed), and the failover-test operation id is the id of the last test run against the circuit. The export omits both. If Global Reach is ever enabled, that is real configuration and must be declared, so this entry is revisited before managed mode. Shared Services adoption, 2026-09-30."
+    },
+    {
+      "resourceType": "Microsoft.Network/virtualNetworkGateways",
+      "pathPattern": "^properties\\.(getExpressRouteSiteFailoverAllTestsOperationId|getVirtualNetworkGatewayResiliencyOperationId|getVirtualNetworkGatewayRouteSetsOperationId|remoteVirtualNetworkPeerings)$",
+      "reason": "Runtime state and server-computed: the three operation ids identify the last resiliency, route-set and failover-test operations run against the gateway, and remoteVirtualNetworkPeerings is Azure listing the peerings that reach this gateway -- a view of other resources, not this one's configuration. The export omits all four. Observed on the hub gateway, Shared Services adoption, 2026-09-30."
+    },
+    {
+      "resourceType": "Microsoft.Network/publicIPPrefixes",
+      "pathPattern": "^properties\\.natGateway$",
+      "reason": "Read-only back-reference: a NAT gateway references its prefixes, and Azure writes the reverse pointer onto each prefix. It is not settable, and ci/units/lib/export-curation.jq strips it (readonly_backrefs) because the pair otherwise forms a cycle Bicep cannot compile -- so the template legitimately lacks what live returns. Same shape as the publicIPAddresses case in #74. Observed on pip-prefix-hub, Shared Services adoption, 2026-09-30."
+    },
+    {
+      "resourceType": "Microsoft.Network/azureFirewalls",
+      "pathPattern": "^properties\\.ipConfigurations\\.[0-9]+\\.properties\\.privateIPAllocationMethod$",
+      "reason": "ARM default: the firewall's private IP is always allocated dynamically and the service reports the method, which the export omits. Not settable. Observed on the hub firewall, Shared Services adoption, 2026-09-30."
+    },
+    {
+      "resourceType": "Microsoft.NetworkFunction/azureTrafficCollectors/collectorPolicies",
+      "pathPattern": "^properties\\.ingestionPolicy\\.ingestionSources\\.[0-9]+\\.configurationState$",
+      "reason": "Server-reported: the collector reports whether each ingestion source has finished configuring. Runtime state, not configuration, and the export omits it. Observed in rg-hub-network, Shared Services adoption, 2026-09-30."
+    },
+    {
+      "resourceType": "Microsoft.DataReplication/replicationVaults",
+      "pathPattern": "^properties\\.privateEndpointState$",
+      "reason": "Server-reported: the vault reports whether private endpoints are in use. Derived from the endpoints that exist, not settable on the vault, and the export omits it. Observed in rg-migration, Shared Services adoption, 2026-09-30."
+    },
+    {
+      "resourceType": "Microsoft.Network/virtualNetworks",
+      "pathPattern": "^properties\\.flowLogConfiguration$",
+      "reason": "Server-computed: flow logs are configured on the Network Watcher, and Azure surfaces the resulting configuration on the VNet as a read-only view. The export omits it. Observed on vnet-hub, Shared Services adoption, 2026-09-30."
+    },
+    {
+      "resourceType": "Microsoft.Network/expressRouteCircuits",
+      "pathPattern": "^properties\\.authorizations$",
+      "reason": "DELIBERATE OMISSION, not service-owned state: ci/units/lib/export-curation.jq strips properties.authorizations (secret_properties) because an ExpressRoute authorization is its key -- the value a peered subscription redeems to connect into the circuit -- and the export reproduces 10 live keys across er-flex-atl3 and er-flex-clt4. Adoption must not commit those to Git. Decided with Joel 2026-09-30: curate them out and keep the rest of the hub, rather than excluding rg-hub-network and losing the VNet, firewall and gateway with it. READ THIS BEFORE RELYING ON THE GATE HERE: this entry means the gate is blind to authorizations on these circuits. It will not report an authorization being added, removed or re-keyed. That is accepted for adoption, where nothing deploys; it must be revisited before these units go to mode: managed, because a managed deploy would then remove every authorization from a live circuit and break every peered subscription. See GAPS #79."
+    },
+    {
+      "resourceType": "Microsoft.Network/expressRouteCircuits",
+      "pathPattern": "^properties\\.peerings\\.[0-9]+\\.properties\\.(primary|secondary)AzurePort$",
+      "reason": "Provider-assigned and absent from the comparison side: these name the physical ports the carrier allocated (EQIX-EXR01-ATL34-PRI-06172024 and similar). ARM does not return them inside the circuit's inline peerings, though a GET on the peering itself does -- which is where az group export picked them up. So the template declares a value live does not carry there, and what-if reports a Create. Not settable: the carrier assigns them. Observed on er-flex-atl3 and er-flex-clt4, Shared Services adoption, 2026-09-30."
+    },
+    {
+      "resourceType": "microsoft.insights/actionGroups",
+      "pathPattern": "^properties\\.(webhookReceivers|logicAppReceivers)$",
+      "reason": "DELIBERATE OMISSION, not service-owned state: ci/units/lib/export-curation.jq strips these (secret_properties) because a webhook or Logic App receiver carries its target URL with the signature embedded, and that URL is a bearer credential -- anyone holding it can fire the flow. The signature cannot be separated from the URL, so the receiver goes as a whole. Found 2026-09-30 on ag-vm-start-failure-webhook (a Power Automate trigger URL). READ THIS BEFORE RELYING ON THE GATE HERE: it means the gate is blind to these receivers -- it will not report one being added, removed or repointed. Accepted for adoption, where nothing deploys; must be revisited before mode: managed, because a managed deploy would then remove every such receiver from a live action group and silently stop those notifications. See GAPS #79."
+    },
+    {
+      "resourceType": "Microsoft.CognitiveServices/accounts",
+      "pathPattern": "^properties\\.a365LoggingEnabled$",
+      "reason": "Not an ordinary template property: a365LoggingEnabled reflects whether this OpenAI resource has been granted Microsoft's 'Limited Access' modified content-abuse-monitoring exemption. It's set by Microsoft's own backend process once an exemption request is approved, not by a normal ARM template property write, and az group export (ARM template export, not a raw resource GET) omits it entirely. Live shows it as true on pike-jha-assistant-openai-prod; the export has no properties.a365LoggingEnabled key at all, so what-if reports a modify. Adding the literal value to the template risks sending a write Azure may reject or silently ignore for this property, which is not a risk worth taking for an adoption unit that must change nothing. Observed on pike-jha-assistant-openai-prod, JHA Assistant - Prod adoption, 2026-10-05."
+    },
+    {
+      "resourceType": "Microsoft.Insights/diagnosticSettings",
+      "pathPattern": "^properties\\.logAnalyticsDestinationType$",
+      "reason": "Read-only default, not a stored configuration choice: neither modules/app-platform-stack's AVM key-vault submodule (br/public:avm/res/key-vault/vault:0.9.0) nor modules/key-vault's own copy ever sets logAnalyticsDestinationType on diagnosticSettings. When a diagnostic setting is created without it, Azure defaults it server-side to 'AzureDiagnostics' and echoes that value back on every GET from then on; it was never actually requested. Confirmed via `az monitor diagnostic-settings list` on all 6 Field Services app-platform-stack vaults (ops-request-assistant and pdf-extractor, dev/qa/uat): identical 'AzureDiagnostics' value on every one. 4 of the 6 vaults have systemData.lastModifiedAt == createdAt (never touched since the original Bicep deploy); the other 2 (pdf-extractor dev/qa) had one later modification by JSchrock-adm on 2026-10-03, which is the networkAcls defaultAction fix documented in modules/app-platform-stack/main.bicep's own header comment, unrelated to diagnostics. 2026-10-05."
+    },
+    {
+      "resourceType": "Microsoft.Insights/diagnosticSettings",
+      "pathPattern": "^properties\\.logs\\.1$",
+      "reason": "Server-populated placeholder category, not operator configuration: a Key Vault diagnosticSettings GET enumerates every log categoryGroup the resource type supports, not only the ones a template declared. modules/app-platform-stack's AVM key-vault submodule declares only the 'allLogs' categoryGroup (its own default when logCategoriesAndGroups is omitted, same AVM default modules/key-vault relies on); Azure returns a second entry for the 'audit' categoryGroup alongside it, with enabled: false and a disabled (days: 0, enabled: false) retentionPolicy -- never requested and carrying no data. Observed identically (same shape, same disabled state) on all 6 Field Services app-platform-stack vaults, 2026-10-05."
+    },
+    {
+      "resourceType": "Microsoft.Insights/diagnosticSettings",
+      "pathPattern": "^properties\\.(logs\\.[0-9]+|metrics\\.[0-9]+)\\.retentionPolicy\\.days$",
+      "reason": "Legacy, deprecated diagnostic-settings field that Azure always echoes on GET (defaulting to days: 0) when a template never sets retentionPolicy at all -- which is the case for every caller of the AVM key-vault submodule in this repo (modules/app-platform-stack and modules/key-vault both omit logCategoriesAndGroups[].retentionPolicy / metricCategories[].retentionPolicy entirely). retentionPolicy.enabled is also false on every entry observed, so no retention is actually configured live today; removing the property changes nothing real. Observed on logs[0] and metrics[0] on all 6 Field Services app-platform-stack vaults, 2026-10-05."
+    },
+    {
+      "resourceType": "Microsoft.ManagedIdentity/userAssignedIdentities",
+      "pathPattern": "^properties$",
+      "reason": "Read-only backref -- the same class of problem ci/units/lib/export-curation.jq's readonly_backrefs handles for adoption exports, hit here in a mode: managed unit instead: a UAMI's entire properties object (clientId, principalId, tenantId, isolationScope) is computed by Azure at creation and cannot be set by any template. Confirmed via `az resource show` on id-deploy-ops-request-assistant-dev: properties == {clientId, principalId, tenantId, isolationScope: 'None'} and nothing else. modules/app-platform-stack's AVM user-assigned-identity submodule (br/public:avm/res/managed-identity/user-assigned-identity:0.6.0) never declares a properties block at all, so what-if reports the whole path as a removal on every single deploy, not just the first. Observed identically on both apps' id-deploy-<app>-<tier> identities across dev/qa/uat (6 units total), 2026-10-05."
+    },
+    {
+      "resourceType": "Microsoft.App/containerApps",
+      "pathPattern": "^properties\\.configuration\\.secrets$",
+      "reason": "DELIBERATE OMISSION, not service-owned state: ci/units/lib/export-curation.jq's strip_valueless_container_secrets drops a Container App secret declared with neither value nor keyVaultUrl, because az group export can return the secret's name but never its value, and a valueless secrets entry fails ARM validation outright (ContainerAppSecretInvalid). Found 2026-10-05 on kiranbase-postgres (Research and Development adoption): postgres-password. READ THIS BEFORE RELYING ON THE GATE HERE: it means the gate is blind to this secret -- it will not report its value being changed, nor the secret being added or removed from the live app. Accepted for adoption, where nothing deploys; must be revisited before mode: managed, because a managed deploy would then remove the secret (and anything reading it) from the live app. See GAPS #79."
+    },
+    {
+      "resourceType": "Microsoft.App/containerApps",
+      "pathPattern": "^properties\\.template\\.containers\\.[0-9]+\\.env\\.[0-9]+$",
+      "reason": "Follows directly from the secrets entry above: an env var whose only content is a secretRef to a valueless secret is dropped along with that secret (declaring it would reference a secret the template no longer has), so what-if reports the env array element itself as removed. Same unit and resource as the properties.configuration.secrets entry above (kiranbase-postgres, POSTGRES_PASSWORD/postgres-password), Research and Development adoption, 2026-10-05. Scoped to Microsoft.App/containerApps only, so it does not hide an unrelated env var change on a different resource type."
+    },
+    {
+      "resourceType": "Microsoft.DBforPostgreSQL/flexibleServers/firewallRules",
+      "pathPattern": "^properties\\.sourceAddressPrefixes$",
+      "reason": "Read-only derived: a firewall rule's GET returns sourceAddressPrefixes as a CIDR Azure computes from startIpAddress/endIpAddress (the single-IP CIDR for a normal rule, or the literal string 'AzureCloud' for the special 0.0.0.0-0.0.0.0 'allow Azure services' rule); it is not an accepted input property and az group export never writes it. Confirmed via `az resource show` on both pikecontrolplane-dev-pgfs's AllowAllAzureServicesAndResourcesWithinAzureIps (-> ['AzureCloud']) and ClientIPAddress_2026-5-13_10-4-40 (-> ['163.116.145.131/32']), Kiran Sandbox adoption; also observed identically on asset-hub-prod-pgfs's two firewall rules, Pavel Gaevsky Sandbox adoption, both 2026-10-06."
+    },
+    {
+      "resourceType": "Microsoft.CognitiveServices/accounts/deployments",
+      "pathPattern": "^properties\\.modelProviderData$",
+      "reason": "Read-only: an AI Foundry model deployment's GET returns modelProviderData (countryCode/industry/organizationName, the model provider's account-verification metadata recorded once at deployment time), but az group export never writes it and it is not a template input property. Confirmed via `az resource show` on kudda-mqia1idh-eastus2's claude-opus-5 deployment, Kiran Sandbox adoption; also observed identically on foundry-qaqcautomation-poc, tleac-mqay4im7-eastus2 and qaqcauto-resource's deployments, Trevor Sandbox and Pavel Gaevsky Sandbox adoptions, all 2026-10-06."
+    },
+    {
+      "resourceType": "Microsoft.CognitiveServices/accounts/connections",
+      "pathPattern": "^properties\\.(group|isDefault)$",
+      "reason": "Read-only/system-assigned: an AI Foundry account connection's GET returns group and isDefault (how the Studio UI categorizes and defaults the connection), but az group export never writes either and neither is settable on this connection shape. Confirmed via `az resource show` on qaqcauto-resource's qaqcautoresourceappinw6yxxr AppInsights connection (group: 'ServicesAndApps', isDefault: true), Pavel Gaevsky Sandbox adoption; also observed identically on foundry-qaqcautomation-poc's connection, Trevor Sandbox adoption, both 2026-10-06."
+    },
+    {
+      "resourceType": "Microsoft.CognitiveServices/accounts/projects/connections",
+      "pathPattern": "^properties\\.(group|isDefault)$",
+      "reason": "Same read-only group/isDefault as the accounts/connections entry above, one level down at the project-scoped connection (Microsoft.CognitiveServices/accounts/projects/connections is a distinct resource type from accounts/connections, so needs its own entry). Confirmed via `az resource show` on qaqcauto-resource's qaqcauto project connection qaqcautoresourceappinw6yxxr, Pavel Gaevsky Sandbox adoption; also observed identically on foundry-qaqcautomation-poc's qa-qc-automation-poc project connection, Trevor Sandbox adoption, both 2026-10-06."
+    },
+    {
+      "resourceType": "Microsoft.DevTestLab/schedules",
+      "pathPattern": "^properties\\.notificationSettings\\.hasWebhook$",
+      "reason": "Read-only derived default: a DevTest Labs auto-shutdown schedule's notificationSettings returns hasWebhook (true/false, computed from whether webhookUrl is set) on GET, but it is not an accepted input property and az group export does not write it, so what-if always reports it as a removal when the schedule has no webhook configured. Observed on shutdown-computevm-cc-test-vm1 and -vm2 (cdconnor-sandbox), Research and Development adoption, 2026-10-05."
+    },
+    {
+      "resourceType": "Microsoft.OperationalInsights/workspaces",
+      "pathPattern": "^properties\\.sku\\.revertPeriodEndTime$",
+      "reason": "Read-only: Azure sets revertPeriodEndTime when a workspace is on a committed capacity-reservation SKU (the timestamp the tier can next be changed); it isn't settable and az group export omits it. Observed on law-itsec-sentinel (CapacityReservation, level 100), Pike IT Security adoption, 2026-10-05."
+    },
+    {
+      "resourceType": "Microsoft.OperationsManagement/solutions",
+      "pathPattern": "^properties\\.sku$",
+      "reason": "Read-only and not recoverable from this export: a solution's sku (name/publisher/product) is set by the gallery solution's marketplace plan, not the caller, and az group export returned it as a bare null for every solution on law-itsec-sentinel -- there is no value in the export curation could restore. Observed across all ~12 solutions (SecurityInsights, BehaviorAnalyticsInsights and others) on law-itsec-sentinel, Pike IT Security adoption, 2026-10-05."
+    },
+    {
+      "resourceType": "Microsoft.Compute/snapshots",
+      "pathPattern": "^properties\\.snapshotAccessState$",
+      "reason": "Read-only: reports whether a SAS export URL is currently granted on the snapshot; it isn't settable and az group export returns it as a bare null. Observed on azuv-sec-pp-lnx-snap, Pike IT Security adoption, 2026-10-05."
+    },
+    {
+      "resourceType": "Microsoft.Automation/automationAccounts/runbooks",
+      "pathPattern": "^properties\\.description$",
+      "reason": "Not recoverable from this export: az group export can't export Microsoft.Automation/automationAccounts/runbooks/draft on this account (see its own export warning), and the published runbook's description comes from the draft, so every runbook's description round-trips as null. Observed on all 5 runbooks on OktaPowershellAutomationAccount (AzureAutomationTutorialWithIdentity, AzureAutomationTutorialWithIdentityGraphical, CustomerEmailMonitor, NinetyDay, Perceptive), Pike IT Security adoption, 2026-10-05."
+    },
+    {
+      "resourceType": "Microsoft.Automation/automationAccounts/webhooks",
+      "pathPattern": "^properties\\.parameters$",
+      "reason": "Write-only: a webhook's runtime parameters are accepted on create but az group export always returns an empty object on GET, same shape as the Microsoft.Insights/components Flow_Type/Request_Source entry above. All 5 webhooks on OktaPowershellAutomationAccount export as parameters: {}; only OnboardingWebhook's live value differs from empty, which is why only it shows in what-if. Pike IT Security adoption, 2026-10-05."
+    },
+    {
+      "resourceType": "Microsoft.Web/sites/slots",
+      "pathPattern": "^properties\\.inboundIpAddress$",
+      "reason": "Server-assigned: the IP address Azure allocated for inbound traffic to this slot, reported on GET but not accepted on PUT -- it isn't part of the Microsoft.Web/sites/slots write schema. az group export writes none of it. Observed on marcevent/slots/staging (appsvc_linux_centralus_premium) and MARC-Dev-Service/slots/restore-a9ee (MARC-Dev), ElectricCode adoption, 2026-10-05."
+    },
+    {
+      "resourceType": "Microsoft.Compute/virtualMachines/extensions",
+      "pathPattern": "^properties\\.settings\\.WadCfg$",
+      "reason": "Not recoverable from this export: the classic Azure Diagnostics (IaaSDiagnostics) extension's config is stored as 'xmlCfg', which 'az group export' always emits as a SecureString parameter with no default value (confirmed via 'az group export --resource-ids .../virtualMachines/DCV-AnalyticsD/extensions/IaaSDiagnostics', 2026-10-06 -- the exported parameter 'extensions_IaaSDiagnostics_xmlCfg' has type SecureString and no 'value'/'defaultValue'), the same credential-safety behavior this pipeline already applies to Key Vault secrets. 'az resource show' on the live extension returns the equivalent config as a parsed JSON object under 'WadCfg' instead of the XML 'xmlCfg' string, but that JSON view is just as unrecoverable from the export -- there is no live value curation could restore, so what-if always reports WadCfg's absence as a removal. Observed on 13 VM extensions across Pike-DevelopementServers (DCV-AnalyticsD, -BiDev, -FleetwaveD, -RPMLDev, -SHRPTDBDEV, -SQL32DEV, -SQLSTRMDEV, -TFSDEV, -WEBDEV, -WEBDEVSQL) and Pike-PerimeterProd (DCV-PikeStorm01/02/03), Microsoft Azure Enterprise adoption, 2026-10-06."
+    },
+    {
+      "resourceType": "Microsoft.Compute/virtualMachines/extensions",
+      "pathPattern": "^properties\\.settings\\.(customSettings|commandStartTimeUTCTicks|objectStr|taskId)$",
+      "reason": "Not recoverable from this export, and not configuration: the Azure Backup VMSnapshot extension's 'customSettings', 'commandStartTimeUTCTicks', 'objectStr', and 'taskId' all carry one specific snapshot job's metadata (confirmed via 'az resource show' on DCV-AnalyticsD/extensions/VMSnapshot, 2026-10-06: backupTaskId, a parentResourceId pointing at a dated VMRestorePoint such as 'AZUREBACKUP_20261006_015510', and other per-run fields; re-confirmed 2026-10-07 on DCV-SQLSTRMDEV and DCV-TFSDEV/extensions/VMSnapshot, where 'commandStartTimeUTCTicks' is a per-run timestamp, 'taskId' a per-run GUID, and 'objectStr' a base64-encoded blob of per-run backup metadata including an OperationId/vmId/ParentResourceId pointing at that run's VMRestorePoint), rewritten by Azure Backup on every snapshot run. 'az group export' on the same resource omits all four fields entirely (not even as a parameter placeholder, unlike xmlCfg above) -- there is nothing for curation to restore, and the values would go stale again on the extension's next run even if added. Observed on the same 13 VM extensions as the WadCfg entry above, Microsoft Azure Enterprise adoption, 2026-10-06."
+    },
+    {
+      "resourceType": "Microsoft.Network/virtualNetworks",
+      "pathPattern": "^properties\\.subnets\\.[0-9]+\\.properties\\.networkIntentPolicies$",
+      "reason": "Read-only and deprecated: neither 'az resource show' on the live subnet nor 'az group export' on the parent VNet return a networkIntentPolicies value (confirmed on Pike-Network/subnets/DMZ-Data, 2026-10-06) -- Azure deprecated this field years ago, it was never settable by callers, and what-if still reports its absence as a removal on deploy regardless. Same failure mode as the existing Microsoft.Network/natGateways properties.scope entry above. Observed on Pike-Network-Group, Microsoft Azure Enterprise adoption, 2026-10-06."
+    },
+    {
+      "resourceType": "Microsoft.Sql/virtualClusters",
+      "pathPattern": "^properties\\.(childResources|subnetId)$",
+      "reason": "Back-reference, not configuration: both fields are server-computed on a SQL virtual cluster (childResources lists the managed instances Azure placed in it; subnetId is the subnet that placement implies) -- 'az group export' on VirtualClusterd4145660-78f3-4583-83e9-47e69dda9d7c returns only {version: '2.0'} for this resource, omitting both (confirmed 2026-10-06), the same pattern the existing 'drops the classic Azure Diagnostics back-reference' / availability-set / NAT gateway curation rules apply to resources that still round-trip through export. 'az resource show' confirms both fields are populated live (childResources: managedInstances/sql-dmzsqlinstdev; subnetId: the Pike-Network/DMZ-Data-UAT subnet), so this is real state, just not writable state. Observed on Pike-Network-Group, Microsoft Azure Enterprise adoption, 2026-10-06."
+    },
+    {
+      "resourceType": "Microsoft.Network/loadBalancers",
+      "pathPattern": "^properties\\.outboundRules\\.[0-9]+\\.properties\\.allocationPolicy$",
+      "reason": "Defaulted, not recoverable from this export: 'az resource show' on elb-pikestorm/outboundRules/Storm_AV returns allocationPolicy: {onDemandAllocation: false, portReuse: 'FirstAvailable'} -- which is exactly Azure's documented default when the field is left unset -- but 'az group export' on the same load balancer (outboundRules declared inline on the Microsoft.Network/loadBalancers resource, not as a separate extension resource) omits the field entirely (confirmed 2026-10-06), so it is simply Azure echoing back the default for a property the export's API version doesn't ask for, not a live customization. Observed on Pike-PerimeterProd, Microsoft Azure Enterprise adoption, 2026-10-06."
+    },
+    {
+      "resourceType": "Microsoft.ContainerInstance/containerGroups",
+      "pathPattern": "^properties\\.(isCreatedFromStandbyPool|isCustomProvisioningTimeout|provisioningTimeoutInSeconds)$",
+      "reason": "Read-only: confirmed via 'az resource show --ids .../containerGroups/check-db-889 --api-version 2024-11-01-preview' that Azure returns isCreatedFromStandbyPool, isCustomProvisioningTimeout and provisioningTimeoutInSeconds on GET, but none are accepted on PUT and az group export omits all three, so what-if always reports them as a removal. Observed on check-12736697-timing, check-db-152059292, check-db-889, check-files-1788379326 and pike-photo-demo, Joel Schrock Sandbox adoption, 2026-10-06."
+    },
+    {
+      "resourceType": "Microsoft.ContainerInstance/containerGroups",
+      "pathPattern": "^properties\\.imageRegistryCredentials\\.[0-9]+\\.isDelegatedIdentity$",
+      "reason": "Read-only: confirmed via 'az resource show --ids .../containerGroups/pike-photo-demo --api-version 2024-11-01-preview' that isDelegatedIdentity is returned per imageRegistryCredentials entry on GET (false here), but it isn't settable and az group export writes only server/username, so what-if always reports it as a removal. Observed on pike-photo-demo, Joel Schrock Sandbox adoption, 2026-10-06."
+    },
+    {
+      "resourceType": "Microsoft.DBforPostgreSQL/flexibleServers/firewallRules",
+      "pathPattern": "^properties\\.sourceAddressPrefixes$",
+      "reason": "Derived, what-if-only: 'az resource show --ids .../firewallRules/allow-azure-services' (and allow-deploy-ip) returns only startIpAddress/endIpAddress -- no sourceAddressPrefixes field at all -- confirming it isn't a stored property. A direct 'az deployment group what-if' with --result-format FullResourcePayloads shows what-if synthesizing it in the 'before' payload only (['AzureCloud'] for allow-azure-services, ['163.116.249.49/32'] for allow-deploy-ip, derived from the rule's start/end IPs) and never in 'after', so it isn't settable and az group export never writes it. Observed on psql-pike-photo-sandbox-q5pzwkbwkgx6ye2's allow-azure-services and allow-deploy-ip rules, Joel Schrock Sandbox adoption, 2026-10-06."
+    },
+    {
+      "resourceType": "*",
+      "pathPattern": "^tags\\.hidden-link: /app-insights-resource-id$",
+      "reason": "Azure-managed, oscillating: Application Insights auto-adds/re-adds a 'hidden-link: /app-insights-resource-id' tag on any resource it's linked to, independent of deploys. Confirmed via 'az functionapp show' on func-hcm-automations-prod: the tag was absent 2026-10-06 (PR #211 removed it from Bicep to match), then present again 2026-10-07 with no code change in between -- it flips on its own, so pinning either state in Bicep just chases whichever phase Application Insights happens to be in when CI runs. Matched on any resourceType (not just Microsoft.Web/sites) since App Insights links to multiple resource types the same way. Observed on func-hcm-automations-prod and func-hcm-automations-uat, HCM Automations adoption, 2026-10-07."
+    },
+    {
+      "resourceType": "Microsoft.OperationsManagement/solutions",
+      "pathPattern": "^properties\\.workbookTemplates$",
+      "reason": "Gallery-managed: a solution's workbookTemplates (a pointer at the Microsoft-hosted gallery workbook, e.g. https://azmonsolutions.blob.core.windows.net/workbooktemplates/...) is populated when the gallery solution is installed, not set by the caller, and az group export omits it -- same shape as the sku entry above, one property over. Observed on AzureActivity(pike-servers), AzureDataFactoryAnalytics(pike-servers) and WaaSUpdateInsights(pike-servers), Microsoft Azure Enterprise adoption (Pike-Servers), 2026-10-06."
+    },
+    {
+      "resourceType": "Microsoft.RecoveryServices/vaults/replicationFabrics",
+      "pathPattern": "^properties$",
+      "reason": "Agent-reported telemetry, not configuration: a replication fabric's properties (bcdrState, health, healthErrorDetails, the Site Recovery Provider's marsAgentVersion, internalIdentifier) are reported by the on-prem Site Recovery Provider/agent and re-reported on its own schedule -- same shape as arc-machine, one layer up in Site Recovery rather than Arc. The fabric resource itself has to stay declared (replicationProtectionContainers and replicationRecoveryServicesProviders below it dependsOn it), so this is a noise entry rather than a dropped resource. az group export writes an empty properties object, so what-if reports the whole live object as a removal (path 'properties', not itemized). Observed on Pike-Backup/Hyper-V, Microsoft Azure Enterprise adoption (Pike-Servers), 2026-10-06."
+    },
+    {
+      "resourceType": "*",
+      "pathPattern": "^tags\\.hidden-link: /app-insights-resource-id$",
+      "reason": "Azure-managed, oscillating: Application Insights auto-adds/re-adds a 'hidden-link: /app-insights-resource-id' tag on any resource it's linked to, independent of deploys. Confirmed via 'az functionapp show' on func-hcm-automations-prod: the tag was absent 2026-10-06 (PR #211 removed it from Bicep to match), then present again 2026-10-07 with no code change in between -- it flips on its own, so pinning either state in Bicep just chases whichever phase Application Insights happens to be in when CI runs. Matched on any resourceType (not just Microsoft.Web/sites) since App Insights links to multiple resource types the same way. Observed on func-hcm-automations-prod and func-hcm-automations-uat, HCM Automations adoption, 2026-10-07."
+    },
+    {
+      "resourceType": "Microsoft.Sql/servers/databases/transparentDataEncryption",
+      "pathPattern": "^properties\\.scanState$",
+      "reason": "Read-only status of the last TDE scan (Azure returns scanState: Complete once encryption finishes). It can't be set, so leaving it out of a template is the only option, and what-if reports it removed every time. Matches only scanState, so a real change to TDE state is still reported. Observed on sql-pike-crew-audit-prod/CrewAudit (rg-pike-crew-audit-prod), 2026-11-02."
+    },
+    {
+      "resourceType": "Microsoft.Network/dnszones/NS",
+      "pathPattern": "^properties\\.(areNullFieldsAllowed|isReferenceRecord)$",
+      "reason": "Read-only, added by Azure DNS to every record set: areNullFieldsAllowed and isReferenceRecord appear on the GET (both null live, confirmed with az rest on marcevent.com's NS @ record, MARC-Common, ElectricCode, 2026-11-03) but are not settable and never exported, so what-if reports them removed. First seen on that NS record, which had been at zero diff since adoption (#186); listed for every public record type because the fields belong to the record-set schema they all share. Matches only these two paths, so a real change to records or TTL is still reported."
+    },
+    {
+      "resourceType": "Microsoft.Network/dnszones/SOA",
+      "pathPattern": "^properties\\.(areNullFieldsAllowed|isReferenceRecord)$",
+      "reason": "Read-only, added by Azure DNS to every record set: areNullFieldsAllowed and isReferenceRecord appear on the GET (both null live, confirmed with az rest on marcevent.com's NS @ record, MARC-Common, ElectricCode, 2026-11-03) but are not settable and never exported, so what-if reports them removed. First seen on that NS record, which had been at zero diff since adoption (#186); listed for every public record type because the fields belong to the record-set schema they all share. Matches only these two paths, so a real change to records or TTL is still reported."
+    },
+    {
+      "resourceType": "Microsoft.Network/dnszones/A",
+      "pathPattern": "^properties\\.(areNullFieldsAllowed|isReferenceRecord)$",
+      "reason": "Read-only, added by Azure DNS to every record set: areNullFieldsAllowed and isReferenceRecord appear on the GET (both null live, confirmed with az rest on marcevent.com's NS @ record, MARC-Common, ElectricCode, 2026-11-03) but are not settable and never exported, so what-if reports them removed. First seen on that NS record, which had been at zero diff since adoption (#186); listed for every public record type because the fields belong to the record-set schema they all share. Matches only these two paths, so a real change to records or TTL is still reported."
+    },
+    {
+      "resourceType": "Microsoft.Network/dnszones/AAAA",
+      "pathPattern": "^properties\\.(areNullFieldsAllowed|isReferenceRecord)$",
+      "reason": "Read-only, added by Azure DNS to every record set: areNullFieldsAllowed and isReferenceRecord appear on the GET (both null live, confirmed with az rest on marcevent.com's NS @ record, MARC-Common, ElectricCode, 2026-11-03) but are not settable and never exported, so what-if reports them removed. First seen on that NS record, which had been at zero diff since adoption (#186); listed for every public record type because the fields belong to the record-set schema they all share. Matches only these two paths, so a real change to records or TTL is still reported."
+    },
+    {
+      "resourceType": "Microsoft.Network/dnszones/CNAME",
+      "pathPattern": "^properties\\.(areNullFieldsAllowed|isReferenceRecord)$",
+      "reason": "Read-only, added by Azure DNS to every record set: areNullFieldsAllowed and isReferenceRecord appear on the GET (both null live, confirmed with az rest on marcevent.com's NS @ record, MARC-Common, ElectricCode, 2026-11-03) but are not settable and never exported, so what-if reports them removed. First seen on that NS record, which had been at zero diff since adoption (#186); listed for every public record type because the fields belong to the record-set schema they all share. Matches only these two paths, so a real change to records or TTL is still reported."
+    },
+    {
+      "resourceType": "Microsoft.Network/dnszones/MX",
+      "pathPattern": "^properties\\.(areNullFieldsAllowed|isReferenceRecord)$",
+      "reason": "Read-only, added by Azure DNS to every record set: areNullFieldsAllowed and isReferenceRecord appear on the GET (both null live, confirmed with az rest on marcevent.com's NS @ record, MARC-Common, ElectricCode, 2026-11-03) but are not settable and never exported, so what-if reports them removed. First seen on that NS record, which had been at zero diff since adoption (#186); listed for every public record type because the fields belong to the record-set schema they all share. Matches only these two paths, so a real change to records or TTL is still reported."
+    },
+    {
+      "resourceType": "Microsoft.Network/dnszones/TXT",
+      "pathPattern": "^properties\\.(areNullFieldsAllowed|isReferenceRecord)$",
+      "reason": "Read-only, added by Azure DNS to every record set: areNullFieldsAllowed and isReferenceRecord appear on the GET (both null live, confirmed with az rest on marcevent.com's NS @ record, MARC-Common, ElectricCode, 2026-11-03) but are not settable and never exported, so what-if reports them removed. First seen on that NS record, which had been at zero diff since adoption (#186); listed for every public record type because the fields belong to the record-set schema they all share. Matches only these two paths, so a real change to records or TTL is still reported."
+    },
+    {
+      "resourceType": "Microsoft.Network/dnszones/SRV",
+      "pathPattern": "^properties\\.(areNullFieldsAllowed|isReferenceRecord)$",
+      "reason": "Read-only, added by Azure DNS to every record set: areNullFieldsAllowed and isReferenceRecord appear on the GET (both null live, confirmed with az rest on marcevent.com's NS @ record, MARC-Common, ElectricCode, 2026-11-03) but are not settable and never exported, so what-if reports them removed. First seen on that NS record, which had been at zero diff since adoption (#186); listed for every public record type because the fields belong to the record-set schema they all share. Matches only these two paths, so a real change to records or TTL is still reported."
+    },
+    {
+      "resourceType": "Microsoft.Network/dnszones/CAA",
+      "pathPattern": "^properties\\.(areNullFieldsAllowed|isReferenceRecord)$",
+      "reason": "Read-only, added by Azure DNS to every record set: areNullFieldsAllowed and isReferenceRecord appear on the GET (both null live, confirmed with az rest on marcevent.com's NS @ record, MARC-Common, ElectricCode, 2026-11-03) but are not settable and never exported, so what-if reports them removed. First seen on that NS record, which had been at zero diff since adoption (#186); listed for every public record type because the fields belong to the record-set schema they all share. Matches only these two paths, so a real change to records or TTL is still reported."
+    },
+    {
+      "resourceType": "Microsoft.Network/dnszones/PTR",
+      "pathPattern": "^properties\\.(areNullFieldsAllowed|isReferenceRecord)$",
+      "reason": "Read-only, added by Azure DNS to every record set: areNullFieldsAllowed and isReferenceRecord appear on the GET (both null live, confirmed with az rest on marcevent.com's NS @ record, MARC-Common, ElectricCode, 2026-11-03) but are not settable and never exported, so what-if reports them removed. First seen on that NS record, which had been at zero diff since adoption (#186); listed for every public record type because the fields belong to the record-set schema they all share. Matches only these two paths, so a real change to records or TTL is still reported."
+    },
+    {
+      "resourceType": "Microsoft.Network/privateEndpoints",
+      "pathPattern": "^properties\\.isIPv6EnabledPrivateEndpoint$",
+      "reason": "Read-only default: Azure reports isIPv6EnabledPrivateEndpoint: false on a private endpoint's GET, and AVM's privateEndpoints input (avm/res/storage/storage-account 0.14.3) has no way to set it, so what-if reports it removed on every run. Observed on pe-stmdmdeveastus2001-blob (rg-mdm-dev), 2026-11-03, the day it was created. Matches only this path, so a real endpoint change is still reported."
+    },
+    {
+      "resourceType": "Microsoft.Storage/storageAccounts/blobServices",
+      "pathPattern": "^properties\\.deleteRetentionPolicy\\.allowPermanentDelete$",
+      "reason": "Azure's default, false, echoed on every GET once blob soft delete is on. AVM's storage-account module (0.14.3) sends allowPermanentDelete only when it is true, so a template can't state false and what-if reports it removed on every run. Observed on stmdmdeveastus2001 (rg-mdm-dev), 2026-11-03. Matches only this path: soft delete's enabled flag and days are still compared."
+    },
+    {
+      "resourceType": "Microsoft.Storage/storageAccounts/blobServices/containers",
+      "pathPattern": "^properties\\.(defaultEncryptionScope|denyEncryptionScopeOverride)$",
+      "reason": "Azure's defaults, defaultEncryptionScope '$account-encryption-key' and denyEncryptionScopeOverride false, on every container's GET. They can't be stated in a template: Storage accepts them only as a pair, and AVM's storage-account module (0.14.3) sends denyEncryptionScopeOverride only when true, so stating the default scope alone fails the deploy (ContainerOperationFailure, rg-mdm-dev, 2026-11-03). what-if reports both removed on every run. Observed on stmdmdeveastus2001/employee-exports (rg-mdm-dev), 2026-11-03."
+    },
+    {
+      "resourceType": "Microsoft.Web/staticSites",
+      "pathPattern": "^tags\\.deployedSha$",
+      "reason": "Deploy-stamped: the app's own deploy pipeline writes the commit it shipped into the static site's deployedSha tag, so the tag moves on every app release and a codified value goes stale (codified in #322, and it recurs). Matches only this tag on static sites, so every other tag and property on a static site is still compared. WARNING: only safe while the unit is mode: adoption and never deploys. A managed deploy writes the whole tags object, so before such a unit goes managed the tag must come out of its Bicep or the deploy will rewind it. Observed on peng-distribution-playbook (rg-peng-distribution-playbook, Engineering adoption), 2026-11-06."
+    },
+    {
+      "resourceType": "Microsoft.KeyVault/vaults",
+      "pathPattern": "^properties\\.createMode$",
+      "after": "default",
+      "reason": "Write-only: Key Vault never returns createMode on GET, so what-if reports the template's 'default' as new on every run (18 vaults). Matches only 'default'; a template asking for 'recover' is still reported. Observed in the nightly what-if snapshot of rg-mdm-dev, 2026-11-06."
+    },
+    {
+      "resourceType": "Microsoft.KeyVault/vaults",
+      "pathPattern": "^properties\\.networkAcls$",
+      "after": {
+        "bypass": "AzureServices",
+        "defaultAction": "Allow"
+      },
+      "reason": "A vault with no network rules returns networkAcls null; the template states the same thing explicitly (Allow, no rules), and the RP doesn't store it. Checked live on kv-adm-dev-cbow5uw3p4g54: networkAcls null, public access Enabled. Matches only this exact object, so Deny or any IP/VNet rule is still reported. Observed in the nightly what-if snapshot of rg-mdm-dev, 2026-11-06."
+    },
+    {
+      "resourceType": "Microsoft.DBforPostgreSQL/flexibleServers",
+      "pathPattern": "^properties\\.createMode$",
+      "after": "Default",
+      "reason": "Write-only: the server never returns createMode on GET. Matches only 'Default'; PointInTimeRestore, Replica, GeoRestore and the rest are still reported. Observed in the nightly what-if snapshot of rg-mdm-dev, 2026-11-06."
+    },
+    {
+      "resourceType": "Microsoft.DBforPostgreSQL/flexibleServers",
+      "pathPattern": "^properties\\.replicationRole$",
+      "after": "None",
+      "reason": "A server with no replicas reports replicationRole Primary while the template sends None (same cause as the replica entry above). Checked live: psql-mdm-dev-eastus2-002 has 0 replicas. Matches only 'None', so asking for a replica role is still reported. Observed in the nightly what-if snapshot of rg-mdm-dev, 2026-11-06."
+    },
+    {
+      "resourceType": "Microsoft.Storage/storageAccounts",
+      "pathPattern": "^properties\\.customDomain$",
+      "after": {
+        "useSubDomainName": false
+      },
+      "reason": "AVM sends customDomain {useSubDomainName: false} when no domain is set; the account returns nothing for an unset custom domain. Matches only this exact object, so setting a real domain name is still reported. Observed in the nightly what-if snapshot of rg-mdm-dev, 2026-11-06."
+    },
+    {
+      "resourceType": "Microsoft.Storage/storageAccounts/blobServices",
+      "pathPattern": "^properties\\.automaticSnapshotPolicyEnabled$",
+      "after": false,
+      "reason": "A legacy setting AVM always sends as false; the blob service doesn't return it when false. Matches only false. Observed in the nightly what-if snapshot of rg-mdm-dev, 2026-11-06."
+    },
+    {
+      "resourceType": "Microsoft.Storage/storageAccounts/blobServices",
+      "pathPattern": "^properties\\.containerDeleteRetentionPolicy\\.allowPermanentDelete$",
+      "after": false,
+      "reason": "Azure's default, false, not echoed for container soft delete (the mirror of the deleteRetentionPolicy entry above). Matches only false; container soft delete's enabled flag and days are still compared. Observed in the nightly what-if snapshot of rg-mdm-dev, 2026-11-06."
+    },
+    {
+      "resourceType": "Microsoft.ServiceBus/namespaces/topics/subscriptions",
+      "pathPattern": "^properties\\.duplicateDetectionHistoryTimeWindow$",
+      "after": "PT10M",
+      "reason": "Duplicate detection belongs to queues and topics; a subscription doesn't store this window, but AVM sends its 10-minute default. Matches only PT10M. Seen on concur-connector. Observed in the nightly what-if snapshot of rg-mdm-dev, 2026-11-06."
+    },
+    {
+      "resourceType": "Microsoft.ServiceBus/namespaces/queues",
+      "pathPattern": "^properties\\.autoDeleteOnIdle$",
+      "before": "P10675199DT2H48M5.4775807S",
+      "reason": "A queue whose template leaves autoDeleteOnIdle out (AVM service-bus/namespace sends null; modules/service-bus/entities.bicep follows it) reads back Azure's default, 'never' (TimeSpan.MaxValue), which what-if reports as a removal. Matches only that live value, so dropping a real auto-delete setting is still reported. Observed on the b2-canary queue in rg-mdm-dev, PR #455, 2026-11-14."
+    },
+    {
+      "resourceType": "Microsoft.Storage/storageAccounts/blobServices",
+      "pathPattern": "^properties\\.lastAccessTimeTrackingPolicy$",
+      "after": "[if(not(equals(reference('/subscriptions/03614ca2-2e7d-4eb7-b2ec-293e243f9dc3/resourceGroups/rg-fieldservices-shared/providers/Microsoft.Storage/storageAccounts/stfieldsvcdeveastus2001', '2022-09-01', 'full').kind, 'Storage')), createObject('enable', parameters('lastAccessTimeTrackingPolicyEnabled'), 'name', if(equals(parameters('lastAccessTimeTrackingPolicyEnabled'), true()), 'AccessTimeTracking', null()), 'trackingGranularityInDays', if(equals(parameters('lastAccessTimeTrackingPolicyEnabled'), true()), 1, null())), null())]",
+      "reason": "stfieldsvcdeveastus2001: AVM storage-account (modules/storage-account) sets lastAccessTimeTrackingPolicy to an expression on the account's kind that what-if can't evaluate, so it shows as unverifiable (blocks in adoption mode). For this StorageV2 account with lastAccessTimeTrackingPolicyEnabled false it evaluates to enable: false, which Azure stores as null: no change. Matched on the exact expression for this account, so enabling tracking is still reported. Observed on rg-fieldservices-shared (adoption), #414, 2026-11-11; live value null after the 2026-11-11 deploy."
+    },
+    {
+      "resourceType": "Microsoft.Storage/storageAccounts/blobServices",
+      "pathPattern": "^properties\\.lastAccessTimeTrackingPolicy$",
+      "after": "[if(not(equals(reference('/subscriptions/03614ca2-2e7d-4eb7-b2ec-293e243f9dc3/resourceGroups/rg-fieldservices-shared/providers/Microsoft.Storage/storageAccounts/stfieldsvcqaeastus2001', '2022-09-01', 'full').kind, 'Storage')), createObject('enable', parameters('lastAccessTimeTrackingPolicyEnabled'), 'name', if(equals(parameters('lastAccessTimeTrackingPolicyEnabled'), true()), 'AccessTimeTracking', null()), 'trackingGranularityInDays', if(equals(parameters('lastAccessTimeTrackingPolicyEnabled'), true()), 1, null())), null())]",
+      "reason": "stfieldsvcqaeastus2001: AVM storage-account (modules/storage-account) sets lastAccessTimeTrackingPolicy to an expression on the account's kind that what-if can't evaluate, so it shows as unverifiable (blocks in adoption mode). For this StorageV2 account with lastAccessTimeTrackingPolicyEnabled false it evaluates to enable: false, which Azure stores as null: no change. Matched on the exact expression for this account, so enabling tracking is still reported. Observed on rg-fieldservices-shared (adoption), #414, 2026-11-11; live value null after the 2026-11-11 deploy."
+    },
+    {
+      "resourceType": "Microsoft.Storage/storageAccounts/blobServices",
+      "pathPattern": "^properties\\.lastAccessTimeTrackingPolicy$",
+      "after": "[if(not(equals(reference('/subscriptions/03614ca2-2e7d-4eb7-b2ec-293e243f9dc3/resourceGroups/rg-fieldservices-shared/providers/Microsoft.Storage/storageAccounts/stfieldsvcuateastus2001', '2022-09-01', 'full').kind, 'Storage')), createObject('enable', parameters('lastAccessTimeTrackingPolicyEnabled'), 'name', if(equals(parameters('lastAccessTimeTrackingPolicyEnabled'), true()), 'AccessTimeTracking', null()), 'trackingGranularityInDays', if(equals(parameters('lastAccessTimeTrackingPolicyEnabled'), true()), 1, null())), null())]",
+      "reason": "stfieldsvcuateastus2001: AVM storage-account (modules/storage-account) sets lastAccessTimeTrackingPolicy to an expression on the account's kind that what-if can't evaluate, so it shows as unverifiable (blocks in adoption mode). For this StorageV2 account with lastAccessTimeTrackingPolicyEnabled false it evaluates to enable: false, which Azure stores as null: no change. Matched on the exact expression for this account, so enabling tracking is still reported. Observed on rg-fieldservices-shared (adoption), #414, 2026-11-11; live value null after the 2026-11-11 deploy."
+    }
+  ]
+}

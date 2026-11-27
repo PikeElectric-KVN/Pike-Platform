@@ -1,0 +1,16 @@
+# Runtime config for the B2 canary job in MDM dev (ci/b2-canary/README.md),
+# applied by .github/workflows/b2-canary.yml through build-deploy's
+# config-file. The namespace, queue and client ID come from the platform
+# bindings (platform-bindings: true), so nothing here names them except the
+# scale rule, which must name an entity the job receives on.
+# trigger-type Event (build-deploy v2.4.0, plan B2): one execution per
+# message on b2-canary, at most 3 at once. KEDA reads the queue as the job's
+# identity (Data Receiver on b2-canary, rg-mdm-dev's unit).
+scale:
+  minExecutions: 0
+  maxExecutions: 3
+  rules:
+    - type: azure-servicebus
+      name: b2-canary
+      queue: b2-canary
+      messageCount: 1

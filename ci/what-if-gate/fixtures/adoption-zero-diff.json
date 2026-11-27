@@ -1,0 +1,17 @@
+{
+  "_fixture_note": "Synthetic. What a correctly codified existing resource looks like: NoChange, plus a Modify whose only deltas are NoEffect read-only properties. Must pass in adoption mode and count as noise-only.",
+  "status": "Succeeded",
+  "error": null,
+  "changes": [
+    {"resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-fixture/providers/Microsoft.Network/virtualNetworks/vnet-legacy", "changeType": "NoChange", "before": {}, "after": {}, "delta": null, "unsupportedReason": null},
+    {
+      "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-fixture/providers/Microsoft.KeyVault/vaults/kv-legacy",
+      "changeType": "Modify",
+      "before": {}, "after": {},
+      "delta": [
+        {"path": "properties.provisioningState", "propertyChangeType": "NoEffect", "before": "Succeeded", "after": null, "children": null}
+      ],
+      "unsupportedReason": null
+    }
+  ]
+}

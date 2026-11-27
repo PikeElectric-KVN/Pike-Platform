@@ -1,0 +1,21 @@
+{
+  "_comment": "Machine-parseable enforcement source for docs/entra-permission-catalog.md — the golden-paths/app-identity-request pipeline validates against this file directly. Keep both in sync; this file is the source of truth for what the pipeline actually enforces, the .md is the rationale/context.",
+  "tier1RbacOnly": {
+    "selfService": true,
+    "description": "Azure RBAC only — zero Graph permissions. The preferred default."
+  },
+  "tier2Delegated": {
+    "selfService": true,
+    "requiresAdminConsent": false,
+    "permissions": ["openid", "profile", "email", "offline_access", "User.Read"]
+  },
+  "tier3Application": {
+    "selfService": false,
+    "gatedReason": "Documented as self-service in docs/entra-permission-catalog.md's 'Decided' note, but docs/entra-permission-catalog.md's own 'Ongoing governance' section requires a recurring automated access review to exist before Tier 3 opens to self-service — that review isn't built yet. Requests for these permissions route to capability-intake until it is.",
+    "permissions": ["Application.ReadWrite.OwnedBy", "User.Read.All", "Group.Read.All", "Application.Read.All"]
+  },
+  "alwaysGated": {
+    "selfService": false,
+    "permissions": ["Directory.ReadWrite.All", "User.ReadWrite.All", "Group.ReadWrite.All", "RoleManagement.ReadWrite.Directory", "Application.ReadWrite.All"]
+  }
+}

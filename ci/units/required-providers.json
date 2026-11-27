@@ -1,0 +1,26 @@
+{
+  "$comment": [
+    "Resource provider namespaces deployment units deploy, for provider-preflight.sh.",
+    "Which namespaces a unit needs is derived from its compiled ARM template, nested deployments included (lib/required-providers.jq); this file says what to do with each.",
+    "check: true  - must be Registered on the unit's subscription before it deploys.",
+    "check: false - never checked; `why` says why. Use it only for namespaces registered on every subscription by default, or declared by an AVM module behind an option no Pike unit turns on.",
+    "A namespace missing here is still checked (fail safe), and provider-preflight.tests.ps1 fails until it's added, so a new one gets a reviewed entry.",
+    "Also the list to pre-register on a newly vended subscription."
+  ],
+  "providers": {
+    "Microsoft.App": { "check": true, "usedBy": "Container Apps environments, apps and jobs (modules/container-apps, modules/app-platform-stack)" },
+    "Microsoft.Authorization": { "check": false, "why": "Registered on every subscription by default (role assignments, locks)" },
+    "Microsoft.ContainerRegistry": { "check": true, "usedBy": "Container registries (modules/container-registry)" },
+    "Microsoft.DBforPostgreSQL": { "check": true, "usedBy": "PostgreSQL Flexible Server (modules/postgresql-flexible-server)" },
+    "Microsoft.Insights": { "check": true, "usedBy": "Diagnostic settings, metric and log alerts, action groups" },
+    "Microsoft.KeyVault": { "check": true, "usedBy": "Key vaults (modules/key-vault)" },
+    "Microsoft.ManagedIdentity": { "check": true, "usedBy": "User-assigned identities and federated credentials" },
+    "Microsoft.Network": { "check": true, "usedBy": "Virtual networks, private endpoints, private DNS" },
+    "Microsoft.OperationalInsights": { "check": true, "usedBy": "Log Analytics workspaces" },
+    "Microsoft.OperationsManagement": { "check": false, "why": "Only AVM's log-analytics module declares it, for gallerySolutions, which no Pike unit sets. NotRegistered on MDM non-prod (2026-11-03)." },
+    "Microsoft.Resources": { "check": false, "why": "Registered on every subscription by default (nested deployments)" },
+    "Microsoft.SecurityInsights": { "check": false, "why": "Only AVM's log-analytics module declares it, for onboardWorkspaceToSentinel, which no Pike unit turns on. NotRegistered on MDM non-prod (2026-11-03)." },
+    "Microsoft.ServiceBus": { "check": true, "usedBy": "Service Bus namespaces" },
+    "Microsoft.Storage": { "check": true, "usedBy": "Storage accounts (modules/storage-account, modules/app-storage)" }
+  }
+}

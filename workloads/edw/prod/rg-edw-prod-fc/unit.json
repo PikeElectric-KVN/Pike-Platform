@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "edw-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "edw-prod-rg-edw-prod-fc",
+  "resourceGroup": "rg-edw-prod-fc",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "a8d4d386-7352-4ada-adfc-fb15f69403e6"
+}

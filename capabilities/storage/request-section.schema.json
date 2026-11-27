@@ -1,0 +1,49 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "containers"
+  ],
+  "description": "Blob containers the workload owns, in the domain's storage account for each environment, and which components may read or write each (capabilities/storage). Names are unique in the domain. read gives Storage Blob Data Reader, readwrite gives Storage Blob Data Contributor, on that container only, to the component's identity. No SKU, network, key, SAS or public-access settings: the platform supplies them. Removing a container or an access later only stops managing it: it and its data and access stay in Azure until the cloud team removes them.",
+  "properties": {
+    "containers": {
+      "type": "array",
+      "minItems": 1,
+      "description": "The workload's blob containers.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){2,62}$",
+            "description": "Container name: 3-63 lowercase letters, numbers and single dashes, starting and ending with a letter or number, unique in the domain, e.g. 'crew-exports'."
+          },
+          "read": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,22}[a-z0-9]$"
+            },
+            "description": "Components that list and read blobs in the container."
+          },
+          "readwrite": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,22}[a-z0-9]$"
+            },
+            "description": "Components that read, write and delete blobs in the container."
+          }
+        }
+      }
+    }
+  }
+}

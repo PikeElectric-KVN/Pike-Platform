@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "pike-electric-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "pike-electric-prod-rg-electric-files",
+  "resourceGroup": "rg-electric-files",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "ff0eee08-880a-4093-8bad-8a49846fea02"
+}

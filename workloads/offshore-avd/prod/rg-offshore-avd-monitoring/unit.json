@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "offshore-avd-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "offshore-avd-prod-rg-offshore-avd-monitoring",
+  "resourceGroup": "rg-offshore-avd-monitoring",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "f504c438-d687-4ff1-9477-20f902726e3a"
+}

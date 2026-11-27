@@ -1,0 +1,105 @@
+# zizmor settings (https://docs.zizmor.sh/configuration/), read by iac-ci's
+# workflow-lint job. zizmor checks workflows for security problems.
+#
+# The ignores below are a baseline: the findings that were already in these
+# files when the job was added (2026-11-23, issue #537). They
+# keep the job green for existing files only; the same finding in a file not
+# listed here, or any other rule anywhere, fails the pull request. Shrink a
+# list as you fix a file, and never add a file to one without a written reason.
+rules:
+  # Actions are pinned to a release tag, not a commit SHA, on purpose:
+  # ci/github/action-runtimes.tests.ps1 checks each action's major version,
+  # and Dependabot (.github/dependabot.yml) proposes new tags weekly.
+  # A uses: with no ref at all still fails.
+  unpinned-uses:
+    config:
+      policies:
+        "*": ref-pin
+  # template-injection: ${{ }} expanded straight into run: scripts. Inputs
+  # here come from workflow_dispatch/workflow_call callers who already hold
+  # write access, or from step outputs, not from pull-request text; but the
+  # safe form (pass through env:, quote "$VAR") is still the standard.
+  # Revisit: move each expansion into env: per workflow, removing that file
+  # from this list. New workflows get no ignore.
+  template-injection:
+    ignore:
+      - ai-agent-factory-implement.yml
+      - alert-fire-test.yml
+      - app-identity-request.yml
+      - b2-canary.yml
+      - build-deploy-api-service.yml
+      - build-deploy-container-apps-job.yml
+      - build-deploy-static-frontend.yml
+      - build-deploy-worker.yml
+      - check-expiring-app-secrets.yml
+      - database-request.yml
+      - drift-detect.yml
+      - github-repo-request-fulfillment.yml
+      - iac-ci.yml
+      - import-base-images.yml
+      - pim.yml
+      - sandbox-decommission.yml
+      - telemetry-canary.yml
+      - vend-subscription.yml
+  # artipacked: actions/checkout without persist-credentials: false leaves
+  # the job token in .git/config. Most of these jobs never upload the
+  # workspace, and some push with that token on purpose.
+  # Revisit: set persist-credentials: false wherever a job doesn't push,
+  # removing that file from this list.
+  artipacked:
+    ignore:
+      - ai-agent-factory-implement.yml
+      - ai-agent-tier1-tests.yml
+      - alert-fire-test.yml
+      - app-identity-request.yml
+      - b2-canary.yml
+      - build-deploy-api-service.yml
+      - build-deploy-container-apps-job.yml
+      - build-deploy-static-frontend.yml
+      - build-deploy-tests.yml
+      - build-deploy-worker.yml
+      - check-base-image-freshness.yml
+      - check-expiring-app-secrets.yml
+      - containerize-service-scan.yml
+      - containerize-service-tests.yml
+      - database-request.yml
+      - deploy-facts.yml
+      - deploy-prod.yml
+      - deploy-units.yml
+      - drift-detect.yml
+      - github-repo-request-fulfillment.yml
+      - iac-ci.yml
+      - import-base-images.yml
+      - inventory-snapshot.yml
+      - pim.yml
+      - platform-mcp-tests.yml
+      - psrule-estate-report.yml
+      - repo-request.yml
+      - run-job.yml
+      - sandbox-decommission.yml
+      - telemetry-canary.yml
+      - vend-subscription.yml
+      - what-if-snapshot.yml
+      - workload-request-pr.yml
+  # github-app: actions/create-github-app-token without permission-* inputs
+  # mints a token with every permission the App holds. Narrowing it is a
+  # per-App RBAC choice (what each workflow really needs) for the cloud team.
+  # Revisit: add permission-<scope> inputs per workflow.
+  github-app:
+    ignore:
+      - ai-agent-factory-implement.yml
+      - deploy-units.yml
+      - github-repo-request-fulfillment.yml
+      - repo-request.yml
+      - workload-request-pr.yml
+  # excessive-permissions: workflow-level permissions (id-token, write
+  # scopes) that only some jobs need. Moving them to job level touches the
+  # OIDC and PIM workflows, so it's a change of its own, reviewed with them.
+  # Revisit: move write and id-token permissions to the jobs that use them.
+  excessive-permissions:
+    ignore:
+      - iac-ci.yml
+      - pim.yml
+      - pr-checklist.yml
+      - sandbox-decommission.yml
+      - vend-subscription.yml

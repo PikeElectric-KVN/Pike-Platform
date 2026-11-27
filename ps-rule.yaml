@@ -1,0 +1,88 @@
+# PSRule for Azure configuration — see docs/psrule-waivers.md for
+# findings we've explicitly decided not to fix, and why. Rules excluded
+# below are documented waivers, not gaps in coverage — each entry here
+# must have a matching entry in docs/psrule-waivers.md with a reason
+# and a "revisit if/when" condition. Adding a rule here without that is
+# not a valid waiver.
+configuration:
+  AZURE_BICEP_FILE_EXPANSION: true
+
+rule:
+  exclude:
+    # modules/key-vault
+    - Azure.Deployment.SecureParameter
+    # modules/app-platform-stack
+    - Azure.KeyVault.Firewall
+    # modules/aks
+    - Azure.AKS.UptimeSLA
+    - Azure.AKS.MaintenanceWindow
+    - Azure.AKS.ManagedAAD
+    - Azure.AKS.AzureRBAC
+    - Azure.AKS.AuthorizedIPs
+    # modules/container-apps
+    - Azure.ContainerApp.AvailabilityZone
+    - Azure.ContainerApp.PublicAccess
+    # modules/sql-database
+    - Azure.SQL.VAScan
+    - Azure.SQL.MaintenanceWindow
+    # modules/postgresql-flexible-server
+    - Azure.PostgreSQL.ZoneRedundantHA
+    # modules/container-registry
+    - Azure.ACR.GeoReplica
+    - Azure.ACR.ExportPolicy
+
+# Targeted suppressions (docs/psrule-waivers.md) -- unlike rule.exclude
+# above, these apply to ONE named resource only, not every resource
+# PSRule evaluates. Azure.ACR.AnonymousAccess is a real, correctly-
+# firing finding for every domain registry (which must never allow
+# anonymous access) -- excluding it globally would blind CI to a
+# genuine future misconfiguration there. crpikebaseimages is the one
+# deliberate exception (GAPS.md #116).
+suppression:
+  Azure.ACR.AnonymousAccess:
+    targetName:
+      - crpikebaseimages
+  # MDM's dev workspace and the central non-prod workspace only
+  # (docs/psrule-waivers.md: Joel 2026-10-29 and 2026-11-18). Prod
+  # workspaces are not waived: law-platform-prod replicates.
+  Azure.Log.Replication:
+    targetName:
+      - log-mdm-dev-eastus2-001
+      - law-platform-nonprod
+  # ops-request-assistant's three adopted servers only (docs/psrule-waivers.md,
+  # Joel's D4, 2026-11-10). Every other Postgres server is still checked.
+  Azure.PostgreSQL.AADOnly:
+    targetName:
+      - psql-ops-request-assistant-dev-eastus2-001
+      - psql-ops-request-assistant-qa-eastus2-001
+      - psql-ops-request-assistant-uat-eastus2-001
+      # The non-prod Airflow's metadata server (ADR-0013 D4: a Key Vault
+      # password for non-prod, revisited before prod).
+      - psql-airflow-nonprod-eastus2-001
+  # The non-prod Airflow's UI (docs/psrule-waivers.md; Joel, 2026-11-19:
+  # public, with Entra sign-in as the gate, as MDM dev's admin-ui).
+  Azure.ContainerApp.RestrictIngress:
+    targetName:
+      - ca-airflow-api-nonprod
+  # The non-prod Airflow runs one of each component (docs/psrule-waivers.md):
+  # LocalExecutor runs every task inside the one scheduler.
+  Azure.ContainerApp.MinReplicas:
+    targetName:
+      - ca-airflow-api-nonprod
+      - ca-airflow-scheduler-nonprod
+      - ca-airflow-dagproc-nonprod
+  # The non-prod Airflow's task-log account only (docs/psrule-waivers.md,
+  # 2026-11-24): its environment has no VNet or fixed outbound IP.
+  Azure.Storage.Firewall:
+    targetName:
+      - stairflownpeus2001
+  # NFS session-share accounts only (modules/app-session-share,
+  # docs/psrule-waivers.md, Joel's plan #349, 2026-11-12): NFS can't use
+  # secure transfer. Every other storage account is still checked.
+  Azure.Storage.SecureTransfer:
+    targetName:
+      - stpsrtestprodsess
+      - stpdfextractorprodsess
+      - stpdfextractordevsess
+      - stpdfextractorqasess
+      - stpdfextractoruatsess

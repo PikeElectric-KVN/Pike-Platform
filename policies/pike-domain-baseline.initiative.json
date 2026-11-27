@@ -1,0 +1,71 @@
+{
+  "properties": {
+    "displayName": "Pike: domain baseline",
+    "description": "Bundles require-tags, allowed-locations, deny-public-network-prod, and audit-diagnostic-settings for assignment at a domain management group or mg-pikeroot (docs/day-one-bootstrap.md step 4; GAPS.md #21 — none of Pike's policies were assigned anywhere before this). Effects stay parameters, not hardcoded, so the brownfield Audit-first rollout doesn't need a template change later.",
+    "policyType": "Custom",
+    "parameters": {
+      "requiredTagsEffect": {
+        "type": "String",
+        "defaultValue": "Audit",
+        "allowedValues": ["Audit", "Deny", "Disabled"],
+        "metadata": { "description": "Passed through to require-tags.json's effect parameter." }
+      },
+      "allowedLocations": {
+        "type": "Array",
+        "defaultValue": ["eastus", "eastus2"],
+        "metadata": { "description": "Passed through to allowed-locations.json's allowedLocations parameter." }
+      },
+      "denyPublicNetworkProdEffect": {
+        "type": "String",
+        "defaultValue": "Audit",
+        "allowedValues": ["Deny", "Audit", "Disabled"],
+        "metadata": { "description": "Passed through to deny-public-network-prod.json's effect parameter." }
+      },
+      "auditDiagnosticSettingsEffect": {
+        "type": "String",
+        "defaultValue": "AuditIfNotExists",
+        "allowedValues": ["AuditIfNotExists", "Disabled"],
+        "metadata": { "description": "Passed through to audit-diagnostic-settings.json's effect parameter." }
+      },
+      "logAnalyticsWorkspaceId": {
+        "type": "String",
+        "metadata": {
+          "description": "Passed through to audit-diagnostic-settings.json's logAnalyticsWorkspaceId parameter — the central Log Analytics workspace resource ID.",
+          "strongType": "Microsoft.OperationalInsights/workspaces"
+        }
+      }
+    },
+    "policyDefinitionGroups": [],
+    "policyDefinitions": [
+      {
+        "policyDefinitionReferenceId": "require-tags",
+        "_policyDefinitionName": "pike-require-tags",
+        "parameters": {
+          "effect": { "value": "[parameters('requiredTagsEffect')]" }
+        }
+      },
+      {
+        "policyDefinitionReferenceId": "allowed-locations",
+        "_policyDefinitionName": "pike-allowed-locations",
+        "parameters": {
+          "allowedLocations": { "value": "[parameters('allowedLocations')]" }
+        }
+      },
+      {
+        "policyDefinitionReferenceId": "deny-public-network-prod",
+        "_policyDefinitionName": "pike-deny-public-network-prod",
+        "parameters": {
+          "effect": { "value": "[parameters('denyPublicNetworkProdEffect')]" }
+        }
+      },
+      {
+        "policyDefinitionReferenceId": "audit-diagnostic-settings",
+        "_policyDefinitionName": "pike-audit-diagnostic-settings",
+        "parameters": {
+          "effect": { "value": "[parameters('auditDiagnosticSettingsEffect')]" },
+          "logAnalyticsWorkspaceId": { "value": "[parameters('logAnalyticsWorkspaceId')]" }
+        }
+      }
+    ]
+  }
+}

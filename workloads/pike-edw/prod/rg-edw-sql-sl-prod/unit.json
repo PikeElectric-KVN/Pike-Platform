@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "pike-edw-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "pike-edw-prod-rg-edw-sql-sl-prod",
+  "resourceGroup": "rg-edw-sql-sl-prod",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "47e828b0-eef6-4f8d-a8df-1078c92062ec"
+}

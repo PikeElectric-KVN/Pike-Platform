@@ -1,0 +1,13 @@
+{
+  "_fixture_note": "Synthetic. A Modify whose only delta matches the entry in noise-case.noise.json, plus a real removal on another resource type that the same pattern must NOT suppress.",
+  "status": "Succeeded",
+  "error": null,
+  "changes": [
+    {"resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-fixture/providers/Microsoft.Network/virtualNetworks/vnet-legacy", "changeType": "Modify", "before": {}, "after": {}, "delta": [
+      {"path": "properties.privateEndpointVNetPolicies", "propertyChangeType": "Delete", "before": "Disabled", "after": null, "children": null}
+    ], "unsupportedReason": null},
+    {"resourceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-fixture/providers/Microsoft.Storage/storageAccounts/stlegacy001", "changeType": "Modify", "before": {}, "after": {}, "delta": [
+      {"path": "properties.privateEndpointVNetPolicies", "propertyChangeType": "Delete", "before": "Disabled", "after": null, "children": null}
+    ], "unsupportedReason": null}
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../../ci/units/unit.schema.json",
+  "dependsOn": [
+    "pike-it-security-prod-subscription"
+  ],
+  "mode": "adoption",
+  "name": "pike-it-security-prod-rg-ms-security-copilot",
+  "resourceGroup": "rg-ms-security-copilot",
+  "scope": "resourceGroup",
+  "stack": {
+    "actionOnUnmanage": "detachAll",
+    "denySettingsMode": "none"
+  },
+  "stage": "prod",
+  "subscriptionId": "d6d77122-e24c-4324-872c-ef9856238764"
+}

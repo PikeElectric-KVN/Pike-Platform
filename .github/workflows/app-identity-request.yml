@@ -1,0 +1,170 @@
+name: app-identity-request
+
+# Reusable workflow for golden-paths/app-identity-request (S8.1-S8.3).
+# Self-service is a config-file PR (AGENTS.md §2.4) against the fixed
+# catalog in docs/entra-permission-catalog.json — not a freeform Graph
+# scope request. Uses resolve-request.sh, the same script
+# app-identity-request.tests.ps1 exercises, so the pipeline and its
+# test run identical validation logic.
+#
+# Scope: this golden path provisions the Entra app registration,
+# federated credential, and (Tier 1/2 only) declared delegated
+# permissions. It does NOT assign Azure RBAC roles — AGENTS.md §2.4
+# describes this golden path in terms of identity/credentials/Graph
+# permissions specifically; granting a resource-scoped RBAC role to
+# the resulting app is handled per-consuming-golden-path (e.g. when
+# the app is wired into build-deploy), not here.
+#
+# REAL, DELIBERATE TRADEOFF, not an oversight: creating an app
+# registration via Microsoft Graph requires the calling identity to
+# hold Application.ReadWrite.All (verified against Microsoft's own
+# docs — there's no narrower "create apps but not manage others"
+# permission). That means this pipeline's own automation identity
+# necessarily holds a permission this same catalog lists under
+# "Always gated" for every OTHER app. It's scoped no further than that
+# one requirement (no Directory.ReadWrite.All, no RoleManagement,
+# nothing else), every action is attributed via the request PR, and
+# this identity itself should be included in whatever recurring
+# access review eventually covers Tier 3 (docs/entra-permission-
+# catalog.md "Ongoing governance") once that exists.
+
+on:
+  workflow_call:
+    inputs:
+      config-path:
+        description: "Path to the submitted app-identity request JSON in the requesting repo"
+        required: true
+        type: string
+      platform-ref:
+        description: "Version tag of PikeElectric/pike-platform to pull the catalog/resolution script from — pin this, don't track main (AGENTS.md §5)."
+        required: false
+        type: string
+        default: "v1"
+      client-id:
+        description: "Client ID of this pipeline's own Application.ReadWrite.All-scoped automation identity"
+        required: true
+        type: string
+      tenant-id:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  resolve-and-fulfill:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout requesting repo
+        uses: actions/checkout@v7
+
+      - name: Checkout pike-platform (catalog + resolution script)
+        uses: actions/checkout@v7
+        with:
+          repository: PikeElectric/pike-platform
+          ref: ${{ inputs.platform-ref }}
+          path: platform
+
+      - name: Resolve request against the approved catalog
+        id: resolve
+        run: |
+          chmod +x platform/golden-paths/app-identity-request/resolve-request.sh
+          platform/golden-paths/app-identity-request/resolve-request.sh \
+            "${{ inputs.config-path }}" \
+            "platform/docs/entra-permission-catalog.json" \
+            > resolved.json
+          cat resolved.json
+
+      - name: Azure login (OIDC — this identity's own Application.ReadWrite.All scope)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ inputs.client-id }}
+          tenant-id: ${{ inputs.tenant-id }}
+          allow-no-subscriptions: true
+
+      - name: Get a Microsoft Graph access token
+        id: graph-token
+        run: |
+          TOKEN=$(az account get-access-token --resource-type ms-graph --query accessToken -o tsv)
+          echo "::add-mask::$TOKEN"
+          echo "token=$TOKEN" >> "$GITHUB_OUTPUT"
+
+      - name: Create the app registration
+        id: create-app
+        env:
+          GRAPH_TOKEN: ${{ steps.graph-token.outputs.token }}
+        run: |
+          APP_NAME=$(jq -r .appName resolved.json)
+          # Microsoft Graph's well-known appId for its own API — used
+          # to attach requiredResourceAccess for the delegated scopes
+          # below.
+          GRAPH_RESOURCE_APP_ID="00000003-0000-0000-c000-000000000000"
+
+          DELEGATED_SCOPE_IDS=$(jq -r '.delegatedPermissions[]' resolved.json | while read -r scope; do
+            # Well-known delegated permission IDs on Microsoft Graph's
+            # own service principal — these are stable, published GUIDs,
+            # not tenant-specific.
+            case "$scope" in
+              openid) echo "37f7f235-527c-4136-accd-4a02d197296e" ;;
+              profile) echo "14dad69e-099b-42c9-810b-d002981feec1" ;;
+              email) echo "64a6cdd6-aab1-4aaf-94b8-3cc8405e90d0" ;;
+              offline_access) echo "7427e0e9-2fba-42fe-b0c0-848c9e6a8182" ;;
+              User.Read) echo "e1fe6dd8-ba31-4d61-89e7-88639da4683d" ;;
+            esac
+          done | jq -R '{id: ., type: "Scope"}' | jq -s .)
+
+          BODY=$(jq -n \
+            --arg name "$APP_NAME" \
+            --arg resourceAppId "$GRAPH_RESOURCE_APP_ID" \
+            --argjson scopes "$DELEGATED_SCOPE_IDS" \
+            '{
+              displayName: $name,
+              signInAudience: "AzureADMyOrg",
+              requiredResourceAccess: (if ($scopes | length) > 0 then [{resourceAppId: $resourceAppId, resourceAccess: $scopes}] else [] end)
+            }')
+
+          RESPONSE=$(az rest --method POST --uri "https://graph.microsoft.com/v1.0/applications" \
+            --headers "Authorization=Bearer $GRAPH_TOKEN" --body "$BODY")
+          echo "app-object-id=$(echo "$RESPONSE" | jq -r .id)" >> "$GITHUB_OUTPUT"
+          echo "app-client-id=$(echo "$RESPONSE" | jq -r .appId)" >> "$GITHUB_OUTPUT"
+
+      - name: Add federated credential (OIDC — no stored secret by default)
+        env:
+          GRAPH_TOKEN: ${{ steps.graph-token.outputs.token }}
+        run: |
+          SUBJECT=$(jq -r .federatedCredentialSubject resolved.json)
+          BODY=$(jq -n --arg subject "$SUBJECT" '{
+            name: "github-actions-oidc",
+            issuer: "https://token.actions.githubusercontent.com",
+            subject: $subject,
+            audiences: ["api://AzureADTokenExchange"]
+          }')
+          az rest --method POST \
+            --uri "https://graph.microsoft.com/v1.0/applications/${{ steps.create-app.outputs.app-object-id }}/federatedIdentityCredentials" \
+            --headers "Authorization=Bearer $GRAPH_TOKEN" --body "$BODY"
+
+      - name: Add long-lived secret if explicitly requested and justified (S8.2 exception path)
+        env:
+          GRAPH_TOKEN: ${{ steps.graph-token.outputs.token }}
+        run: |
+          NEEDS_SECRET=$(jq -r .needsLongLivedSecret resolved.json)
+          if [ "$NEEDS_SECRET" = "true" ]; then
+            REASON=$(jq -r .longLivedSecretReason resolved.json)
+            echo "Long-lived secret requested. Reason on record: $REASON"
+            END_DATE=$(python3 -c "import datetime; print((datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(days=180)).strftime('%Y-%m-%dT%H:%M:%SZ'))")
+            BODY=$(jq -n --arg end "$END_DATE" --arg reason "$REASON" '{
+              passwordCredential: { displayName: ("exception: " + $reason), endDateTime: $end }
+            }')
+            az rest --method POST \
+              --uri "https://graph.microsoft.com/v1.0/applications/${{ steps.create-app.outputs.app-object-id }}/addPassword" \
+              --headers "Authorization=Bearer $GRAPH_TOKEN" --body "$BODY"
+            echo "::warning::Long-lived secret created, expires in 180 days ($END_DATE). Reason: $REASON. Rotation reminder is manual until this is wired into a scheduled check."
+          else
+            echo "No long-lived secret requested — OIDC federated credential only."
+          fi
+
+      - name: Summary
+        run: |
+          echo "App registration created: appId=${{ steps.create-app.outputs.app-client-id }}"
+          echo "Object ID: ${{ steps.create-app.outputs.app-object-id }}"
+          echo "This app has NOT been granted any Azure RBAC role — that's handled per-consuming-golden-path, not here."

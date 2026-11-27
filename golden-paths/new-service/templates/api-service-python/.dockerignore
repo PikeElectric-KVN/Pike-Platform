@@ -1,0 +1,4 @@
+# The image copies only requirements.txt and src/; keep local artifacts out of it.
+**/__pycache__
+.pytest_cache
+.venv
