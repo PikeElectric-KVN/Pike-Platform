@@ -129,7 +129,7 @@ jobs:
       # the nightly prod run and manual runs, not again on Sunday's nonprod
       # one. Report only: it never changes the run's outcome, and a failed
       # query is noted rather than failing the drift run.
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@v10.4.0
         if: steps.scope.outputs.stage != 'nonprod'
       - name: Declared vs live (Container Apps, every stage)
         if: steps.scope.outputs.stage != 'nonprod'

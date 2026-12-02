@@ -311,7 +311,7 @@ jobs:
           fi
       - name: Validate deployment units (ADR-0007)
         run: bash ci/units/validate-units.sh
-      - uses: astral-sh/setup-uv@v10.3.3   # generate-from-request.sh runs the request engine
+      - uses: astral-sh/setup-uv@v10.4.0   # generate-from-request.sh runs the request engine
       - name: Generated units match their workload requests (ADR-0012)
         # Every workload-requests/<domain>/<workload>.json must have its
         # generated units committed, unedited, and every generated unit must
@@ -517,7 +517,7 @@ jobs:
       - name: Install Pester
         shell: pwsh
         run: Install-Module -Name Pester -RequiredVersion 6.2.0 -Scope CurrentUser -Force -Repository PSGallery
-      - uses: astral-sh/setup-uv@v10.3.3   # generate-from-request.tests.ps1 runs the request engine
+      - uses: astral-sh/setup-uv@v10.4.0   # generate-from-request.tests.ps1 runs the request engine
       - name: Run deployment unit tooling suite
         shell: pwsh
         # scaffold-adoption's suite compiles what it generates (az bicep is on
@@ -555,7 +555,7 @@ jobs:
           tar -xzf "${dir}/${archive}" -C "${dir}" actionlint
           "${dir}/actionlint" -version
           "${dir}/actionlint" -color
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@v10.4.0
       - name: zizmor
         if: ${{ !cancelled() }}
         env:
@@ -600,7 +600,7 @@ jobs:
       - name: Install Pester
         shell: pwsh
         run: Install-Module -Name Pester -RequiredVersion 6.2.0 -Scope CurrentUser -Force -Repository PSGallery
-      - uses: astral-sh/setup-uv@v10.3.3   # request PRs are judged by the request engine (G2)
+      - uses: astral-sh/setup-uv@v10.4.0   # request PRs are judged by the request engine (G2)
       - name: Run ADR-0011 merge policy suite
         shell: pwsh
         run: Invoke-Pester ci/merge-policy/merge-policy.tests.ps1 -Output Detailed -CI

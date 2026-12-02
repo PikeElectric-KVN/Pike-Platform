@@ -63,7 +63,7 @@ jobs:
         working-directory: platform-mcp
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@v10.4.0
       - name: Run the tests
         run: uv run --locked --group dev pytest -v
 
@@ -82,7 +82,7 @@ jobs:
       PYTHON_VERSION: "3.12"
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@v10.4.0
       - name: Check the version matches the image
         run: grep -q "apache/airflow:${AIRFLOW_VERSION}-python${PYTHON_VERSION}'" ../workloads/platform/prod/rg-platform-airflow-nonprod/main.bicep
       - name: Install Airflow
