@@ -93,7 +93,7 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.3.3   # generate-from-request.sh runs the request engine
+      - uses: astral-sh/setup-uv@v10.4.0   # generate-from-request.sh runs the request engine
 
       - name: Write the request
         env:
